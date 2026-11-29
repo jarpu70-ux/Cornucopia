@@ -69,16 +69,36 @@ class SppTransport(
 
         adapter.cancelDiscovery()   // discovery cripples RFCOMM connect
 
-        val s = try {
-            device.createRfcommSocketToServiceRecord(SPP_UUID)
-        } catch (e: Exception) {
-            throw NiimbotException("Could not create RFCOMM socket", e)
+        // Some phones/printers fail the standard secure SPP socket with
+        // "read failed, socket might closed or timeout, read ret: -1". Try the
+        // usual fallbacks in order: secure UUID, insecure UUID, direct channel 1.
+        val attempts: List<Pair<String, () -> BluetoothSocket>> = listOf(
+            "secure" to { device.createRfcommSocketToServiceRecord(SPP_UUID) },
+            "insecure" to { device.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
+            "channel1" to {
+                device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, 1) as BluetoothSocket
+            },
+        )
+        val errors = ArrayList<String>()
+        var s: BluetoothSocket? = null
+        for ((label, factory) in attempts) {
+            val candidate = try { factory() } catch (e: Exception) {
+                errors.add("$label: ${e.message ?: e.javaClass.simpleName}"); continue
+            }
+            try {
+                adapter.cancelDiscovery()
+                candidate.connect()
+                s = candidate
+                break
+            } catch (e: Exception) {
+                runCatching { candidate.close() }
+                errors.add("$label: ${e.message ?: e.javaClass.simpleName}")
+                delay(300)
+            }
         }
-        try {
-            s.connect()
-        } catch (e: Exception) {
-            runCatching { s.close() }
-            throw NiimbotException("RFCOMM connect failed to ${device.address}", e)
+        if (s == null) {
+            throw NiimbotException("RFCOMM connect failed to ${device.address} (${errors.joinToString("; ")})")
         }
         socket = s
         input = s.inputStream

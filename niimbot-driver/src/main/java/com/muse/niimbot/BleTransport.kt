@@ -98,7 +98,7 @@ class BleTransport(
         gatt = device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
         // poll() with a real timeout: a blocking take() cannot be cancelled by
         // withTimeout and would hang forever if the GATT callback never arrives.
-        val r = ready.poll(15, java.util.concurrent.TimeUnit.SECONDS)
+        val r = ready.poll(10, java.util.concurrent.TimeUnit.SECONDS)
             ?: throw NiimbotException("BLE connect timed out")
         r.getOrThrow()
 

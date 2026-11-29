@@ -107,13 +107,28 @@ class NiimbotPrinterConnector(
 
         val classicError = lastError?.let { "Classic: ${chain(it)}" }
         var bleError: Exception? = null
+        // Dual-mode printers usually use the same address for BLE: try the paired
+        // device directly over GATT before scanning for advertisements.
+        for (paired in candidates) {
+            val transport = BleTransport(context, paired, scope)
+            try {
+                transport.connect()
+                store.lastDeviceAddress = paired.address
+                return transport
+            } catch (error: Exception) {
+                bleError = error
+                runCatching { transport.close() }
+            }
+        }
+        val pairedBleError = bleError?.let { "BLE directo: ${chain(it)}" }
         val device = try {
-            scanForBlePrinter(adapter)
+            scanForBlePrinter(adapter, candidates.map { it.address }.toSet())
         } catch (error: Exception) {
             throw NiimbotException(
                 listOfNotNull(
                     "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
                     classicError,
+                    pairedBleError,
                     "BLE: ${chain(error)}",
                 ).joinToString(" | "),
                 error,
@@ -137,6 +152,7 @@ class NiimbotPrinterConnector(
             listOfNotNull(
                 "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
                 classicError,
+                pairedBleError,
                 "BLE ${device.address}: ${bleError?.let { chain(it) }}",
             ).joinToString(" | "),
             bleError,
@@ -154,7 +170,7 @@ class NiimbotPrinterConnector(
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun scanForBlePrinter(adapter: BluetoothAdapter): BluetoothDevice {
+    private suspend fun scanForBlePrinter(adapter: BluetoothAdapter, knownAddresses: Set<String> = emptySet()): BluetoothDevice {
         val scanner = adapter.bluetoothLeScanner
             ?: throw NiimbotException("BLE scanner is not available")
         val seen = LinkedHashSet<String>()
@@ -166,7 +182,8 @@ class NiimbotPrinterConnector(
                         val advertised = result.scanRecord?.deviceName
                         val systemName = runCatching { result.device.name }.getOrNull()
                         if (seen.size < 12) seen.add(advertised ?: systemName ?: result.device.address)
-                        if (!looksLikeNiimbot(advertised) && !looksLikeNiimbot(systemName)) return
+                        if (!looksLikeNiimbot(advertised) && !looksLikeNiimbot(systemName) &&
+                            result.device.address !in knownAddresses) return
                         runCatching { scanner.stopScan(this) }
                         if (continuation.isActive) continuation.resume(result.device)
                     }
