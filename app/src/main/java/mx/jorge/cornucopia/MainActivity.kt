@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var printButton: Button
     private lateinit var statusText: TextView
     private lateinit var historyList: LinearLayout
+    private lateinit var logText: TextView
+    private val logLines = ArrayList<String>()
 
     private val brown = Color.parseColor("#5B3A21")
     private val brownDark = Color.parseColor("#3B2414")
@@ -154,6 +156,18 @@ class MainActivity : Activity() {
             text = "Antes de imprimir, desconecta la D110_M de la app NIIMBOT."
         }
         root.addView(statusText)
+
+        root.addView(label("REGISTRO DE CONEXIÓN (MANTÉN PRESIONADO PARA COPIAR)"))
+        logText = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(ink)
+            setTextIsSelectable(true)
+            background = rounded(Color.WHITE, Color.parseColor("#C9B79F"))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            text = "—"
+        }
+        root.addView(logText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val historyHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -350,6 +364,9 @@ class MainActivity : Activity() {
             return
         }
         saveForm()
+        logLines.clear()
+        log("Cornucopia ${appVersion()} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
+        log("Permisos: " + requiredPermissions().joinToString { it.substringAfterLast('.') + "=" + (checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED) })
         printButton.isEnabled = false
         printJob = scope.launch {
             var printed = 0
@@ -357,7 +374,10 @@ class MainActivity : Activity() {
                 PrintSession(this@MainActivity, scope).printAll(jobs, object : PrintSession.Listener {
                     override fun onStatus(message: String) {
                         statusText.text = message
+                        log(message)
                     }
+
+                    override fun onLog(line: String) = log(line)
 
                     override fun onPrinted(params: LabelParams) {
                         printed++
@@ -370,12 +390,27 @@ class MainActivity : Activity() {
                 statusText.text = "Listo: se imprimieron $printed de ${jobs.size}. Escanéalas y marca el resultado abajo."
             } catch (e: Exception) {
                 statusText.text = "Se imprimieron $printed de ${jobs.size}. " + PrintSession.friendlyMessage(e)
+                log("ERROR " + PrintSession.technicalDetail(e))
             } finally {
                 printButton.isEnabled = true
                 refreshPreview()
             }
         }
     }
+
+    private fun log(line: String) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { log(line) }; return
+        }
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        logLines.add("$time $line")
+        while (logLines.size > 60) logLines.removeAt(0)
+        logText.text = logLines.joinToString("\n")
+    }
+
+    private fun appVersion(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull() ?: "?"
 
     // ------------------------------------------------------------------ historial
 

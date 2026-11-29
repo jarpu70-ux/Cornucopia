@@ -12,6 +12,7 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
     interface Listener {
         fun onStatus(message: String)
         fun onPrinted(params: LabelParams)
+        fun onLog(line: String) {}
     }
 
     suspend fun printAll(jobs: List<LabelParams>, listener: Listener) {
@@ -19,7 +20,10 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
         try {
             listener.onStatus("Conectando con NIIMBOT D110_M…")
             val transport = NiimbotPrinterConnector(context.applicationContext).connect(scope)
-            val active = NiimbotPrinter(transport, scope)
+            listener.onLog("Transporte: ${transport.name}")
+            val active = NiimbotPrinter(transport, scope) { line ->
+                if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) listener.onLog(line)
+            }
             printer = active
             val info = active.connect()
             if (!info.isD110M) {
@@ -43,6 +47,17 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
     }
 
     companion object {
+        /** Mensaje técnico completo (con causas) para diagnosticar. */
+        fun technicalDetail(error: Throwable): String {
+            val parts = ArrayList<String>()
+            var e: Throwable? = error
+            while (e != null && parts.size < 5) {
+                parts.add("${e.javaClass.simpleName}: ${e.message}")
+                e = e.cause
+            }
+            return parts.joinToString("\n  causa: ")
+        }
+
         fun friendlyMessage(error: Throwable): String {
             val message = error.message.orEmpty()
             return when {

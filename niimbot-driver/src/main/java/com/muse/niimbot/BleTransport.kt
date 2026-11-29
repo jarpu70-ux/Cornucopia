@@ -50,7 +50,7 @@ class BleTransport(
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) g.requestMtu(TARGET_MTU)
             else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                chr = null; ready.offer(Result.failure(NiimbotException("BLE disconnected")))
+                chr = null; ready.offer(Result.failure(NiimbotException("BLE disconnected (status $status)")))
             }
         }
         override fun onMtuChanged(g: BluetoothGatt, m: Int, status: Int) {
@@ -96,7 +96,9 @@ class BleTransport(
 
         ready.clear()
         gatt = device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
-        val r = withTimeoutOrNull(15_000) { withContext(Dispatchers.IO) { ready.take() } }
+        // poll() with a real timeout: a blocking take() cannot be cancelled by
+        // withTimeout and would hang forever if the GATT callback never arrives.
+        val r = ready.poll(15, java.util.concurrent.TimeUnit.SECONDS)
             ?: throw NiimbotException("BLE connect timed out")
         r.getOrThrow()
 

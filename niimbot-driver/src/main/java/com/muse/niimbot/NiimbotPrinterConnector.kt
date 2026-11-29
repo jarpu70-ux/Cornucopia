@@ -9,6 +9,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -104,24 +105,59 @@ class NiimbotPrinterConnector(
             }
         }
 
-        try {
-            val device = scanForBlePrinter(adapter)
-            val transport = BleTransport(context, device, scope)
-            transport.connect()
-            store.lastDeviceAddress = device.address
-            return transport
+        val classicError = lastError?.let { "Classic: ${chain(it)}" }
+        var bleError: Exception? = null
+        val device = try {
+            scanForBlePrinter(adapter)
         } catch (error: Exception) {
             throw NiimbotException(
-                "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
-                error.takeIf { lastError == null } ?: lastError,
+                listOfNotNull(
+                    "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
+                    classicError,
+                    "BLE: ${chain(error)}",
+                ).joinToString(" | "),
+                error,
             )
         }
+        // Some phones reject a GATT connection issued right after stopping the scan
+        // (status 133). Wait a moment and retry once before giving up.
+        for (attempt in 1..2) {
+            val transport = BleTransport(context, device, scope)
+            try {
+                if (attempt > 1) delay(800) else delay(300)
+                transport.connect()
+                store.lastDeviceAddress = device.address
+                return transport
+            } catch (error: Exception) {
+                bleError = error
+                runCatching { transport.close() }
+            }
+        }
+        throw NiimbotException(
+            listOfNotNull(
+                "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
+                classicError,
+                "BLE ${device.address}: ${bleError?.let { chain(it) }}",
+            ).joinToString(" | "),
+            bleError,
+        )
+    }
+
+    private fun chain(error: Throwable): String {
+        val parts = ArrayList<String>()
+        var e: Throwable? = error
+        while (e != null && parts.size < 4) {
+            parts.add(e.message ?: e.javaClass.simpleName)
+            e = e.cause
+        }
+        return parts.joinToString(" <- ")
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun scanForBlePrinter(adapter: BluetoothAdapter): BluetoothDevice {
         val scanner = adapter.bluetoothLeScanner
             ?: throw NiimbotException("BLE scanner is not available")
+        val seen = LinkedHashSet<String>()
         val device = withTimeoutOrNull(12_000) {
             suspendCancellableCoroutine { continuation ->
                 lateinit var callback: ScanCallback
@@ -129,6 +165,7 @@ class NiimbotPrinterConnector(
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val advertised = result.scanRecord?.deviceName
                         val systemName = runCatching { result.device.name }.getOrNull()
+                        if (seen.size < 12) seen.add(advertised ?: systemName ?: result.device.address)
                         if (!looksLikeNiimbot(advertised) && !looksLikeNiimbot(systemName)) return
                         runCatching { scanner.stopScan(this) }
                         if (continuation.isActive) continuation.resume(result.device)
@@ -149,7 +186,10 @@ class NiimbotPrinterConnector(
                 scanner.startScan(null, settings, callback)
             }
         }
-        return device ?: throw NiimbotException("BLE scan timed out without finding a D110_M")
+        return device ?: throw NiimbotException(
+            "BLE scan timed out without finding a D110_M; devices seen: " +
+                (if (seen.isEmpty()) "none" else seen.joinToString(", "))
+        )
     }
 
     private fun bluetoothAdapter(): BluetoothAdapter? =
