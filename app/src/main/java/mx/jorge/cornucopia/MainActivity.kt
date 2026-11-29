@@ -1,0 +1,481 @@
+package mx.jorge.cornucopia
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : Activity() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var printJob: Job? = null
+    private lateinit var history: History
+
+    private lateinit var codeField: EditText
+    private lateinit var lengthsField: EditText
+    private lateinit var reductionsField: EditText
+    private lateinit var heightField: EditText
+    private lateinit var numberHeightField: EditText
+    private val densityBoxes = ArrayList<CheckBox>()
+    private lateinit var ditherBox: CheckBox
+    private lateinit var numberBox: CheckBox
+    private lateinit var paramsBox: CheckBox
+    private lateinit var countText: TextView
+    private lateinit var preview: ImageView
+    private lateinit var printButton: Button
+    private lateinit var statusText: TextView
+    private lateinit var historyList: LinearLayout
+
+    private val brown = Color.parseColor("#5B3A21")
+    private val brownDark = Color.parseColor("#3B2414")
+    private val cream = Color.parseColor("#F6EEDF")
+    private val ink = Color.parseColor("#2B211A")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        history = History(this)
+        window.statusBarColor = brownDark
+        window.navigationBarColor = brownDark
+        setContentView(buildUi())
+        restoreForm()
+        refreshPreview()
+        refreshHistory()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ interfaz
+
+    private fun buildUi(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(32))
+            setBackgroundColor(cream)
+        }
+
+        root.addView(TextView(this).apply {
+            text = "CORNUCOPIA"
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(brownDark)
+        })
+        root.addView(TextView(this).apply {
+            text = "Calibración de impresión directa · NIIMBOT D110_M · T14×50"
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, 0, 0, dp(12))
+        })
+
+        codeField = field(root, "CÓDIGO", InputType.TYPE_CLASS_NUMBER, "2503524008490007320")
+
+        root.addView(label("DENSIDADES"))
+        val densities = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (d in 1..5) {
+            val box = CheckBox(this).apply {
+                text = d.toString()
+                textSize = 16f
+                setTextColor(ink)
+                setOnCheckedChangeListener { _, _ -> refreshPreview() }
+            }
+            densityBoxes.add(box)
+            densities.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(densities)
+
+        lengthsField = field(
+            root, "LARGO DE BARRAS (MM) · VARIOS CON COMA",
+            InputType.TYPE_CLASS_TEXT, "47", "Ej. 46, 47, 48"
+        )
+        reductionsField = field(
+            root, "REDUCCIÓN DE BARRAS (MM) · VARIOS CON COMA",
+            InputType.TYPE_CLASS_TEXT, "0", "Ej. 0, 0.05, 0.1  (negativo = engrosar)"
+        )
+        heightField = field(root, "ALTO DE BARRAS (MM)", decimalInput(), "6")
+        numberHeightField = field(root, "ALTO DEL NÚMERO (MM)", decimalInput(), "1")
+
+        ditherBox = check(root, "Bordes aserrados (dithering)", true)
+        numberBox = check(root, "Imprimir número debajo", true)
+        paramsBox = check(root, "Imprimir parámetros en la etiqueta (#, D, L, R)", true)
+
+        countText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        root.addView(countText)
+
+        root.addView(label("VISTA PREVIA (PRIMERA ETIQUETA, TAMAÑO DE PUNTOS REAL × 3)"))
+        preview = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        printButton = button("IMPRIMIR", brown) { onPrintClicked() }
+        root.addView(printButton, buttonParams(top = 16))
+
+        statusText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(0, dp(8), 0, dp(8))
+            text = "Antes de imprimir, desconecta la D110_M de la app NIIMBOT."
+        }
+        root.addView(statusText)
+
+        val historyHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(16), 0, dp(4))
+        }
+        historyHeader.addView(TextView(this).apply {
+            text = "HISTORIAL"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(brownDark)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        historyHeader.addView(button("BORRAR", Color.parseColor("#8A6A52")) { confirmClearHistory() })
+        root.addView(historyHeader)
+
+        root.addView(TextView(this).apply {
+            text = "Escanea cada etiqueta y marca si el lector la leyó. El # impreso coincide con el de esta lista."
+            textSize = 13f
+            setTextColor(ink)
+        })
+
+        historyList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(historyList)
+
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = refreshPreview()
+        }
+        listOf(codeField, lengthsField, reductionsField, heightField, numberHeightField)
+            .forEach { it.addTextChangedListener(watcher) }
+
+        return ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(cream)
+            addView(root)
+        }
+    }
+
+    private fun label(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(brown)
+        setPadding(0, dp(10), 0, dp(2))
+    }
+
+    private fun field(parent: LinearLayout, title: String, type: Int, value: String, hint: String? = null): EditText {
+        parent.addView(label(title))
+        val edit = EditText(this).apply {
+            inputType = type
+            setText(value)
+            this.hint = hint
+            textSize = 17f
+            setTextColor(ink)
+            setSingleLine(true)
+            background = rounded(Color.WHITE, Color.parseColor("#C9B79F"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        parent.addView(edit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return edit
+    }
+
+    private fun check(parent: LinearLayout, text: String, checked: Boolean): CheckBox {
+        val box = CheckBox(this).apply {
+            this.text = text
+            isChecked = checked
+            textSize = 15f
+            setTextColor(ink)
+            setOnCheckedChangeListener { _, _ -> refreshPreview() }
+        }
+        parent.addView(box)
+        return box
+    }
+
+    private fun button(text: String, color: Int, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD
+        background = rounded(color, color)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        setOnClickListener { onClick() }
+    }
+
+    private fun buttonParams(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+    ).apply { topMargin = dp(top) }
+
+    private fun rounded(fill: Int, stroke: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(10).toFloat()
+        setStroke(dp(1), stroke)
+    }
+
+    private fun decimalInput() = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+
+    private fun dp(value: Int) = Math.round(value * resources.displayMetrics.density)
+
+    // ------------------------------------------------------------------ trabajos
+
+    /** Todas las combinaciones pedidas: largo × reducción × densidad. */
+    private fun buildJobs(firstId: Int): List<LabelParams> {
+        val code = codeField.text.toString().trim()
+        require(code.isNotEmpty() && code.all { it in '0'..'9' }) { "El código debe tener solo dígitos." }
+        val densities = densityBoxes.mapIndexedNotNull { i, box -> if (box.isChecked) i + 1 else null }
+        require(densities.isNotEmpty()) { "Elige al menos una densidad." }
+        val lengths = parseList(lengthsField, "largo de barras")
+        val reductions = parseList(reductionsField, "reducción de barras")
+        val height = parseOne(heightField, "alto de barras")
+        val numberHeight = parseOne(numberHeightField, "alto del número")
+
+        val jobs = ArrayList<LabelParams>()
+        var id = firstId
+        for (length in lengths) for (reduction in reductions) for (density in densities) {
+            jobs.add(
+                LabelParams(
+                    id = id++, payload = code, density = density,
+                    barsLengthMm = length, barsHeightMm = height, reductionMm = reduction,
+                    dither = ditherBox.isChecked, showNumber = numberBox.isChecked,
+                    numberHeightMm = numberHeight, showParams = paramsBox.isChecked,
+                )
+            )
+        }
+        require(jobs.size <= MAX_JOBS) { "Son ${jobs.size} etiquetas; el máximo por tanda es $MAX_JOBS." }
+        return jobs
+    }
+
+    private fun parseList(field: EditText, name: String): List<Double> {
+        val values = field.text.toString().split(',', ';', ' ')
+            .map { it.trim() }.filter { it.isNotEmpty() }
+            .map { it.toDoubleOrNull() ?: throw IllegalArgumentException("Valor inválido en $name: \"$it\".") }
+        require(values.isNotEmpty()) { "Escribe al menos un valor de $name." }
+        return values.distinct()
+    }
+
+    private fun parseOne(field: EditText, name: String): Double =
+        field.text.toString().trim().toDoubleOrNull() ?: throw IllegalArgumentException("Valor inválido en $name.")
+
+    private fun refreshPreview() {
+        if (!::historyList.isInitialized) return
+        try {
+            val jobs = buildJobs(history.nextId())
+            jobs.forEach { LabelRenderer.renderLandscape(it).recycle() } // valida todas
+            val first = LabelRenderer.renderLandscape(jobs.first())
+            val scaled = Bitmap.createScaledBitmap(first, first.width * 3, first.height * 3, false)
+            first.recycle()
+            preview.setImageBitmap(scaled)
+            countText.text = if (jobs.size == 1) "Se imprimirá 1 etiqueta." else "Se imprimirán ${jobs.size} etiquetas."
+            countText.setTextColor(ink)
+            printButton.isEnabled = printJob?.isActive != true
+        } catch (e: Exception) {
+            preview.setImageDrawable(null)
+            countText.text = e.message ?: "Revisa los valores."
+            countText.setTextColor(Color.parseColor("#A0281E"))
+            printButton.isEnabled = false
+        }
+    }
+
+    // ------------------------------------------------------------------ impresión
+
+    private fun onPrintClicked() {
+        val missing = requiredPermissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), REQUEST_BLUETOOTH)
+            return
+        }
+        startPrinting()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            startPrinting()
+        } else {
+            statusText.text = "Sin el permiso de Dispositivos cercanos no se puede hablar con la impresora."
+        }
+    }
+
+    private fun requiredPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun startPrinting() {
+        if (printJob?.isActive == true) return
+        val jobs = try {
+            val probe = buildJobs(history.nextId())
+            buildJobs(history.reserveIds(probe.size))
+        } catch (e: Exception) {
+            statusText.text = e.message
+            return
+        }
+        saveForm()
+        printButton.isEnabled = false
+        printJob = scope.launch {
+            var printed = 0
+            try {
+                PrintSession(this@MainActivity, scope).printAll(jobs, object : PrintSession.Listener {
+                    override fun onStatus(message: String) {
+                        statusText.text = message
+                    }
+
+                    override fun onPrinted(params: LabelParams) {
+                        printed++
+                        history.add(
+                            HistoryEntry(params.id, System.currentTimeMillis(), params.summary(), params.payload, null)
+                        )
+                        refreshHistory()
+                    }
+                })
+                statusText.text = "Listo: se imprimieron $printed de ${jobs.size}. Escanéalas y marca el resultado abajo."
+            } catch (e: Exception) {
+                statusText.text = "Se imprimieron $printed de ${jobs.size}. " + PrintSession.friendlyMessage(e)
+            } finally {
+                printButton.isEnabled = true
+                refreshPreview()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ historial
+
+    private fun refreshHistory() {
+        historyList.removeAllViews()
+        val entries = history.all()
+        if (entries.isEmpty()) {
+            historyList.addView(TextView(this).apply {
+                text = "Todavía no hay pruebas."
+                setTextColor(ink)
+                setPadding(0, dp(8), 0, 0)
+            })
+            return
+        }
+        val format = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+        for (entry in entries) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = rounded(
+                    when (entry.reads) {
+                        true -> Color.parseColor("#DCEFD8")
+                        false -> Color.parseColor("#F4D6D2")
+                        null -> Color.WHITE
+                    },
+                    Color.parseColor("#C9B79F")
+                )
+            }
+            row.addView(TextView(this).apply {
+                text = entry.summary
+                textSize = 16f
+                typeface = Typeface.MONOSPACE
+                setTextColor(ink)
+            })
+            row.addView(TextView(this).apply {
+                text = "${entry.payload} · ${format.format(Date(entry.time))}"
+                textSize = 12f
+                setTextColor(Color.parseColor("#6B5A4C"))
+            })
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            val readsButton = button(if (entry.reads == true) "✓ LEE" else "LEE", Color.parseColor("#3E7D3A")) {
+                history.setReads(entry.id, if (entry.reads == true) null else true); refreshHistory()
+            }
+            val failsButton = button(if (entry.reads == false) "✗ NO LEE" else "NO LEE", Color.parseColor("#A0281E")) {
+                history.setReads(entry.id, if (entry.reads == false) null else false); refreshHistory()
+            }
+            buttons.addView(readsButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
+            buttons.addView(failsButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+            row.addView(buttons)
+            historyList.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
+        }
+    }
+
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(this)
+            .setTitle("Borrar historial")
+            .setMessage("¿Borrar todas las pruebas guardadas? La numeración sigue donde iba.")
+            .setPositiveButton("BORRAR") { _, _ -> history.clear(); refreshHistory() }
+            .setNegativeButton("CANCELAR", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ formulario
+
+    private fun saveForm() {
+        getSharedPreferences(FORM_PREFS, MODE_PRIVATE).edit()
+            .putString("code", codeField.text.toString())
+            .putString("lengths", lengthsField.text.toString())
+            .putString("reductions", reductionsField.text.toString())
+            .putString("height", heightField.text.toString())
+            .putString("numberHeight", numberHeightField.text.toString())
+            .putString("densities", densityBoxes.mapIndexedNotNull { i, b -> if (b.isChecked) i + 1 else null }.joinToString(","))
+            .putBoolean("dither", ditherBox.isChecked)
+            .putBoolean("number", numberBox.isChecked)
+            .putBoolean("params", paramsBox.isChecked)
+            .apply()
+    }
+
+    private fun restoreForm() {
+        val p = getSharedPreferences(FORM_PREFS, MODE_PRIVATE)
+        p.getString("code", null)?.let { codeField.setText(it) }
+        p.getString("lengths", null)?.let { lengthsField.setText(it) }
+        p.getString("reductions", null)?.let { reductionsField.setText(it) }
+        p.getString("height", null)?.let { heightField.setText(it) }
+        p.getString("numberHeight", null)?.let { numberHeightField.setText(it) }
+        val densities = (p.getString("densities", null) ?: "1,2,3").split(',').mapNotNull { it.toIntOrNull() }
+        densityBoxes.forEachIndexed { i, box -> box.isChecked = (i + 1) in densities }
+        ditherBox.isChecked = p.getBoolean("dither", true)
+        numberBox.isChecked = p.getBoolean("number", true)
+        paramsBox.isChecked = p.getBoolean("params", true)
+    }
+
+    private companion object {
+        const val REQUEST_BLUETOOTH = 41
+        const val MAX_JOBS = 30
+        const val FORM_PREFS = "cornucopia_form"
+    }
+}

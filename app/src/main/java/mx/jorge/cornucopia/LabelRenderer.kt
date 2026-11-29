@@ -1,0 +1,212 @@
+package mx.jorge.cornucopia
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
+import java.util.Locale
+
+/** Parámetros de una etiqueta de prueba. */
+data class LabelParams(
+    val id: Int,
+    val payload: String,
+    val density: Int,
+    val barsLengthMm: Double,
+    val barsHeightMm: Double,
+    /** Grosor que se quita a cada barra (positivo) o se agrega (negativo), en mm. */
+    val reductionMm: Double,
+    val dither: Boolean,
+    val showNumber: Boolean,
+    val numberHeightMm: Double,
+    val showParams: Boolean,
+) {
+    fun summary(): String = String.format(
+        Locale.US, "#%d D%d L%s R%s %s", id, density,
+        trim(barsLengthMm), trim(reductionMm), if (dither) "ASE" else "LISO"
+    )
+
+    companion object {
+        fun trim(value: Double): String {
+            val s = String.format(Locale.US, "%.2f", value)
+            return s.trimEnd('0').trimEnd('.')
+        }
+    }
+}
+
+/**
+ * Dibuja el CODE 128 directamente a la resolución de la D110_M (203 dpi = 8 puntos/mm),
+ * sin pasar por un PNG intermedio. Las orillas de cada barra caen en posiciones
+ * fraccionarias; con "aserrado" activado esa fracción se reparte con Floyd–Steinberg
+ * (el borde dentado que los lectores reconocen mejor). Sin aserrado se redondea al
+ * punto más cercano y las barras salen lisas.
+ */
+object LabelRenderer {
+    const val DOTS_PER_MM = 8.0
+    /** Ancho del cabezal: 96 puntos = 12 mm, a lo ancho de la etiqueta de 14 mm. */
+    const val HEAD_PX = 96
+    /** Largo de la etiqueta T14×50: 50 mm = 400 puntos. */
+    const val LABEL_PX = 400
+
+    private const val PARAMS_TEXT_PX = 9
+    private const val GAP_PX = 3
+
+    /** Etiqueta lista para imprimir: 96 de ancho × 400 de largo. */
+    fun renderForPrinter(p: LabelParams): Bitmap {
+        val landscape = renderLandscape(p)
+        val rotation = Matrix().apply { postRotate(90f) }
+        val portrait = Bitmap.createBitmap(
+            landscape, 0, 0, landscape.width, landscape.height, rotation, false
+        )
+        if (portrait !== landscape) landscape.recycle()
+        return portrait
+    }
+
+    /** La misma etiqueta acostada (400 × 96), como se lee: para la vista previa. */
+    fun renderLandscape(p: LabelParams): Bitmap {
+        val widths = Code128.moduleWidths(p.payload)
+        val totalModules = widths.sum()
+        val lengthDots = p.barsLengthMm * DOTS_PER_MM
+        require(lengthDots in 40.0..(LABEL_PX - 8.0)) {
+            "El largo de barras debe estar entre 5 y 49 mm."
+        }
+        val moduleDots = lengthDots / totalModules
+        val reductionDots = p.reductionMm * DOTS_PER_MM
+        require(reductionDots < moduleDots) {
+            "La reducción (${LabelParams.trim(p.reductionMm)} mm) es mayor que una barra delgada " +
+                "(${LabelParams.trim(moduleDots / DOTS_PER_MM)} mm)."
+        }
+
+        // Distribución vertical dentro de los 12 mm del cabezal.
+        val barsPx = Math.round(p.barsHeightMm * DOTS_PER_MM).toInt()
+        val numberPx = if (p.showNumber) Math.round(p.numberHeightMm * DOTS_PER_MM).toInt().coerceAtLeast(5) else 0
+        val paramsPx = if (p.showParams) PARAMS_TEXT_PX else 0
+        val total = paramsPx + (if (p.showParams) GAP_PX else 0) + barsPx +
+            (if (p.showNumber) GAP_PX else 0) + numberPx
+        require(barsPx >= 8) { "El alto de barras debe ser de al menos 1 mm." }
+        require(total <= HEAD_PX) {
+            "No cabe en los 12 mm del cabezal: reduce el alto de barras o del número."
+        }
+        var y = (HEAD_PX - total) / 2
+        val paramsTop = y
+        if (p.showParams) y += paramsPx + GAP_PX
+        val barsTop = y
+        y += barsPx
+        if (p.showNumber) y += GAP_PX
+        val numberTop = y
+
+        // Cobertura de negro de cada columna (0..1) con orillas fraccionarias.
+        val coverage = DoubleArray(LABEL_PX)
+        var x = (LABEL_PX - lengthDots) / 2.0
+        val startX = x
+        var isBar = true
+        for (w in widths) {
+            val segment = w * moduleDots
+            if (isBar) {
+                val a = x + reductionDots / 2.0
+                val b = x + segment - reductionDots / 2.0
+                addCoverage(coverage, a, b)
+            }
+            x += segment
+            isBar = !isBar
+        }
+
+        val w = LABEL_PX
+        val h = HEAD_PX
+        val lum = DoubleArray(w * h) { 255.0 }
+        for (row in barsTop until barsTop + barsPx) {
+            for (col in 0 until w) lum[row * w + col] = 255.0 * (1.0 - coverage[col].coerceIn(0.0, 1.0))
+        }
+        val pixels = IntArray(w * h)
+        if (p.dither) floydSteinberg(lum, pixels, w, h) else threshold(lum, pixels)
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+
+        if (p.showNumber) {
+            drawText(out, p.payload, numberTop, numberPx, w / 2f, Paint.Align.CENTER, lengthDots.toFloat())
+        }
+        if (p.showParams) {
+            drawText(out, p.summary(), paramsTop, paramsPx, startX.toFloat(), Paint.Align.LEFT, lengthDots.toFloat())
+        }
+        return out
+    }
+
+    private fun addCoverage(coverage: DoubleArray, a: Double, b: Double) {
+        if (b <= a) return
+        var col = Math.floor(a).toInt().coerceAtLeast(0)
+        val last = Math.ceil(b).toInt().coerceAtMost(coverage.size)
+        while (col < last) {
+            val overlap = minOf(b, col + 1.0) - maxOf(a, col.toDouble())
+            if (overlap > 0) coverage[col] += overlap
+            col++
+        }
+    }
+
+    private fun threshold(lum: DoubleArray, pixels: IntArray) {
+        for (i in lum.indices) pixels[i] = if (lum[i] < 128.0) Color.BLACK else Color.WHITE
+    }
+
+    private fun floydSteinberg(lum: DoubleArray, pixels: IntArray, w: Int, h: Int) {
+        fun add(x: Int, y: Int, v: Double) {
+            if (x !in 0 until w || y !in 0 until h) return
+            val i = y * w + x
+            lum[i] = (lum[i] + v).coerceIn(0.0, 255.0)
+        }
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                val old = lum[i]
+                val new = if (old < 128.0) 0.0 else 255.0
+                pixels[i] = if (new == 0.0) Color.BLACK else Color.WHITE
+                val err = old - new
+                add(x + 1, y, err * 7 / 16)
+                add(x - 1, y + 1, err * 3 / 16)
+                add(x, y + 1, err * 5 / 16)
+                add(x + 1, y + 1, err / 16)
+            }
+        }
+    }
+
+    /**
+     * Texto con alto de dígito [heightPx], dibujado aparte y umbralizado para que
+     * quede nítido (sin aserrado) y no afecte las barras.
+     */
+    private fun drawText(
+        target: Bitmap, text: String, top: Int, heightPx: Int,
+        anchorX: Float, align: Paint.Align, maxWidth: Float,
+    ) {
+        val w = target.width
+        val h = target.height
+        val layer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        layer.eraseColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = align
+            textSize = 100f
+        }
+        val bounds = Rect()
+        paint.getTextBounds("0", 0, 1, bounds)
+        paint.textSize = 100f * heightPx / bounds.height().coerceAtLeast(1)
+        val width = paint.measureText(text)
+        if (width > maxWidth) paint.textScaleX = maxWidth / width
+        paint.getTextBounds("0", 0, 1, bounds)
+        val baseline = top - bounds.top.toFloat()
+        Canvas(layer).drawText(text, anchorX, baseline, paint)
+
+        val src = IntArray(w * h)
+        layer.getPixels(src, 0, w, 0, 0, w, h)
+        layer.recycle()
+        val dst = IntArray(w * h)
+        target.getPixels(dst, 0, w, 0, 0, w, h)
+        for (i in src.indices) {
+            val px = src[i]
+            val l = ((px shr 16 and 0xFF) * 299 + (px shr 8 and 0xFF) * 587 + (px and 0xFF) * 114) / 1000
+            if (l < 128) dst[i] = Color.BLACK
+        }
+        target.setPixels(dst, 0, w, 0, 0, w, h)
+    }
+}
