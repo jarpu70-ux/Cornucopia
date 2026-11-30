@@ -22,6 +22,10 @@ data class LabelParams(
     val showNumber: Boolean,
     val numberHeightMm: Double,
     val showParams: Boolean,
+    /** Anchos en módulos (barra, espacio, …). null = CODE 128 numérico de [payload]. */
+    val widths: List<Int>? = null,
+    /** Texto bajo las barras. null = [payload]. */
+    val text: String? = null,
 ) {
     fun summary(): String = String.format(
         Locale.US, "#%d D%d L%s R%s %s", id, density,
@@ -66,7 +70,7 @@ object LabelRenderer {
 
     /** La misma etiqueta acostada (400 × 96), como se lee: para la vista previa. */
     fun renderLandscape(p: LabelParams): Bitmap {
-        val widths = Code128.moduleWidths(p.payload)
+        val widths = p.widths ?: Code128.moduleWidths(p.payload)
         val totalModules = widths.sum()
         val lengthDots = p.barsLengthMm * DOTS_PER_MM
         require(lengthDots in 40.0..(LABEL_PX - 8.0)) {
@@ -126,7 +130,7 @@ object LabelRenderer {
         out.setPixels(pixels, 0, w, 0, 0, w, h)
 
         if (p.showNumber) {
-            drawText(out, p.payload, numberTop, numberPx, w / 2f, Paint.Align.CENTER, lengthDots.toFloat())
+            drawText(out, p.text ?: p.payload, numberTop, numberPx, w / 2f, Paint.Align.CENTER, lengthDots.toFloat())
         }
         if (p.showParams) {
             drawText(out, p.summary(), paramsTop, paramsPx, startX.toFloat(), Paint.Align.LEFT, lengthDots.toFloat())

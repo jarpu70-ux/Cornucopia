@@ -33,7 +33,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : Activity() {
+class CalibracionActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var printJob: Job? = null
@@ -371,7 +371,7 @@ class MainActivity : Activity() {
         printJob = scope.launch {
             var printed = 0
             try {
-                PrintSession(this@MainActivity, scope).printAll(jobs, object : PrintSession.Listener {
+                PrintSession(this@CalibracionActivity, scope).printAll(jobs, object : PrintSession.Listener {
                     override fun onStatus(message: String) {
                         statusText.text = message
                         log(message)

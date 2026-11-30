@@ -1,33 +1,47 @@
-# Cornucopia
+# Cornucopia 1.1
 
-App Android para **calibrar la impresión directa** de códigos CODE 128 en la NIIMBOT D110_M
-(etiquetas T14×50), sin pasar por la app oficial de NIIMBOT. Se instala junto a COD
-(`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`).
+App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
+en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
+(`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
 
-## Qué hace
+## Cambios de la 1.1
 
-- Dibuja el CODE 128 directamente a 8 puntos/mm (203 dpi), con la misma codificación que COD/Codg.
-- Imprime tandas combinando **densidades (1–5)**, **largos de barras** y **reducción de barras**.
-- Bordes **aserrados** (dithering Floyd–Steinberg) o lisos.
-- Imprime en la etiqueta un texto pequeño con los parámetros (`#12 D3 L47 R0.05 ASE`).
-- Historial en el teléfono para marcar qué etiquetas **lee / no lee** el lector.
+1. En las pantallas que tenían **IMPRIMIR EN NIIMBOT** hay un botón nuevo **IMPRIMIR** (directo) y, debajo, el de NIIMBOT.
+2. El catálogo tiene un campo **BUSCAR POR PESO**: muestra los productos dentro de ± 20, el más cercano primero.
+3. Los resultados salen en una lista debajo del campo; al tocar uno se abre el producto.
+4. El catálogo se ordena automáticamente por peso, de menor a mayor (los productos sin peso van al final).
+5. La impresión directa solo usa las densidades probadas: **1 y 2**.
+6. Al tocar **IMPRIMIR** aparece una ventana con **D1**, **D2** y **D1 & 2** (dos etiquetas).
+7. Para imprimir directo no hace falta guardar en galería ni poner nombre.
+8. Desde el catálogo, la imagen se guarda como `NOMBRE-PESO.png` en `Pictures/Cornucopia`.
+9. Pantalla de un producto del catálogo: **GUARDAR EN GALERÍA**, **IMPRIMIR**, **IMPRIMIR EN NIIMBOT**, **INICIO**.
+10. La automatización de NIIMBOT solo escucha a la app NIIMBOT y, antes de tocar, comprueba que NIIMBOT esté al frente. Si no lo está, cancela sin tocar nada (antes tocaba a ciegas un punto fijo de la pantalla y podía caer en otra app).
+11. Se quitó **T3 · PRÓXIMAMENTE**.
+12. Toda la interfaz sigue en mayúsculas.
 
-## Parámetros
+La pantalla de calibración de la 0.1.2 sigue disponible desde **CALIBRACIÓN DE IMPRESORA**, con su historial.
 
-| Campo | Qué cambia |
+## Impresión directa
+
+Usa el mismo camino que pasó la prueba con el lector difícil (#4 D1 L47 R0 ASE):
+dibujo a 8 puntos/mm (203 dpi), bordes aserrados (Floyd–Steinberg), sin reducción y número de 1 mm.
+
+| Código | Largo × alto de barras |
 |---|---|
-| Densidad | Calor del cabezal (1 = claro, 5 = oscuro). |
-| Largo de barras | Largo total del código en mm (COD usa 47). |
-| Reducción | mm que se quitan a cada barra para compensar que el calor la engrosa. Negativo = engrosar. |
-| Aserrado | Reparte las orillas fraccionarias en un borde dentado, como la app NIIMBOT. |
+| CODE 128 (T1, T1.2, escaneados) | 47 × 6 mm |
+| EAN-13 (T2, escaneados) | 38 × 8 mm |
+| EAN-8, UPC-A, UPC-E | módulo de 0.4 mm × 8 mm |
+
+Antes de imprimir directo, la D110_M debe estar **desconectada de la app NIIMBOT**.
 
 ## Compilar
 
 GitHub Actions compila en cada cambio a `main`; el APK queda en **Actions → último build → Artifacts → Cornucopia-debug-apk**.
 
 `keystore/debug.keystore` es una llave de depuración fija (contraseña `android`) para que cada APK
-nuevo se instale encima del anterior sin borrar el historial. No sirve para publicar en Play Store.
+nuevo se instale encima del anterior sin borrar los datos. No sirve para publicar en Play Store.
 
 ## Créditos
 
 El módulo `niimbot-driver` viene de OpenNiimbot-NiimBridge (MIT). Ver `THIRD_PARTY_NOTICES.md`.
+El escáner usa Google Code Scanner; la generación multiformato usa ZXing Core.

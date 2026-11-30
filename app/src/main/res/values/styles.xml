@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#5B3A21</item>
-        <item name="android:windowBackground">#F6EEDF</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/nacar_orange</item>
+        <item name="android:navigationBarColor">@color/nacar_ink_dark</item>
+        <item name="android:statusBarColor">@color/nacar_ink_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/nacar_background</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>
