@@ -8,6 +8,8 @@ object Opcodes {
     const val GET_RFID         = 0x1A
     const val SET_DENSITY      = 0x21
     const val SET_LABEL_TYPE   = 0x23
+    /** Experimental: documentado por la comunidad (printers.niim.blue), efecto no confirmado. */
+    const val LABEL_POSITIONING_CALIBRATION = 0x8E
     const val GET_INFO         = 0x40
     const val ROW_INDEXED      = 0x83
     const val ROW_EMPTY        = 0x84
@@ -25,6 +27,7 @@ object Opcodes {
     const val R_GET_RFID      = 0x1B
     const val R_SET_DENSITY   = 0x31
     const val R_SET_LABEL     = 0x33
+    const val R_LABEL_POSITIONING_CALIBRATION = 0x8F
     const val R_PRINT_STATUS  = 0xB3
     const val R_CAPABILITIES  = 0xBF
     const val R_HEARTBEAT     = 0xD9

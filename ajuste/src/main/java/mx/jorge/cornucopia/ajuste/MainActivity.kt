@@ -1,0 +1,274 @@
+package mx.jorge.cornucopia.ajuste
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.muse.niimbot.NiimbotException
+import com.muse.niimbot.NiimbotPrinter
+import com.muse.niimbot.NiimbotPrinterConnector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Ajuste: app mínima para re-acomodar el rollo de la D110_M después de cortar,
+ * sin tocar Cornucopia.
+ *
+ * - AJUSTAR PAPEL: comando LabelPositioningCalibration (0x8E). EXPERIMENTAL: la
+ *   comunidad lo documenta pero no sabe exactamente qué hace.
+ * - ETIQUETA EN BLANCO: imprime una etiqueta vacía; la impresora avanza hasta el
+ *   siguiente hueco entre etiquetas. Seguro, pero gasta una etiqueta.
+ */
+class MainActivity : Activity() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    private var pending: (() -> Unit)? = null
+
+    private lateinit var valueField: EditText
+    private lateinit var statusText: TextView
+    private lateinit var logText: TextView
+    private val buttons = ArrayList<Button>()
+    private val logLines = ArrayList<String>()
+
+    private val cream = Color.parseColor("#F6EEDF")
+    private val ink = Color.parseColor("#3A2415")
+    private val orange = Color.parseColor("#E8711F")
+    private val brown = Color.parseColor("#5B3A21")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buildUi())
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun buildUi(): ScrollView {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(32))
+        }
+        root.addView(TextView(this).apply {
+            text = "AJUSTE"
+            textSize = 28f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = .08f
+            setTextColor(ink)
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        root.addView(text(
+            "ÚSALA DESPUÉS DE CORTAR, ANTES DE IMPRIMIR LA SIGUIENTE TANDA. " +
+                "DESCONECTA LA D110_M DE NIIMBOT Y DE CORNUCOPIA ANTES DE USARLA."
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(18)) })
+
+        root.addView(button("AJUSTAR PAPEL", orange) { withPermission { calibrate() } })
+        root.addView(text("EXPERIMENTAL: COMANDO DE CALIBRACIÓN DE POSICIÓN DE NIIMBOT. PUEDE AVANZAR UN POCO DE PAPEL.").apply {
+            textSize = 12f; setPadding(0, 0, 0, dp(8))
+        })
+        root.addView(label("VALOR DEL COMANDO (EXPERIMENTAL)"))
+        valueField = EditText(this).apply {
+            setText("1")
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            setTextColor(ink)
+            background = rounded(Color.WHITE, Color.parseColor("#CDB592"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        root.addView(valueField, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        root.addView(button("ETIQUETA EN BLANCO", brown) { withPermission { blankLabel() } }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(20)
+        })
+        root.addView(text("SEGURO: AVANZA UNA ETIQUETA COMPLETA HASTA EL SIGUIENTE HUECO. GASTA UNA ETIQUETA.").apply {
+            textSize = 12f
+        })
+
+        statusText = text("LISTA.").apply { setPadding(0, dp(18), 0, dp(8)); typeface = Typeface.DEFAULT_BOLD }
+        root.addView(statusText)
+
+        root.addView(label("REGISTRO (MANTÉN PRESIONADO PARA COPIAR)"))
+        logText = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(ink)
+            setTextIsSelectable(true)
+            background = rounded(Color.WHITE, Color.parseColor("#CDB592"))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            text = "—"
+        }
+        root.addView(logText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        return ScrollView(this).apply {
+            setBackgroundColor(cream)
+            addView(root)
+        }
+    }
+
+    // ------------------------------------------------------------------ acciones
+
+    private fun calibrate() {
+        val value = valueField.text.toString().trim().toIntOrNull()?.coerceIn(0, 255) ?: 1
+        run("AJUSTANDO PAPEL…") { printer ->
+            log("LabelPositioningCalibration (0x8E) valor=$value")
+            val accepted = printer.labelPositioningCalibration(value)
+            log("Respuesta 0x8F: ${if (accepted) "01 aceptado" else "rechazado"}")
+            if (accepted) "LA IMPRESORA ACEPTÓ EL AJUSTE." else "LA IMPRESORA RECHAZÓ EL AJUSTE."
+        }
+    }
+
+    private fun blankLabel() {
+        run("AVANZANDO UNA ETIQUETA…") { printer ->
+            // 96 × 400 puntos = etiqueta T14×50 completa, toda en blanco.
+            val blank = Bitmap.createBitmap(96, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            try {
+                printer.printBitmap(blank, density = 1, labelType = 1, copies = 1)
+            } finally {
+                blank.recycle()
+            }
+            "LISTO: SE AVANZÓ UNA ETIQUETA."
+        }
+    }
+
+    private fun run(start: String, action: suspend (NiimbotPrinter) -> String) {
+        if (job?.isActive == true) return
+        buttons.forEach { it.isEnabled = false }
+        status(start)
+        job = scope.launch {
+            var printer: NiimbotPrinter? = null
+            try {
+                status("CONECTANDO CON NIIMBOT D110_M…")
+                val transport = NiimbotPrinterConnector(applicationContext).connect(scope)
+                log("Transporte: ${transport.name}")
+                val active = NiimbotPrinter(transport, scope) { line ->
+                    if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) log(line)
+                }
+                printer = active
+                val info = active.connect()
+                if (!info.isD110M) throw NiimbotException("La impresora conectada es ${info.modelName}; se requiere una D110_M.")
+                log("Conectada · batería ${info.battery} · firmware ${info.softVersion}")
+                status(start)
+                status(action(active))
+            } catch (e: Exception) {
+                log("Error: ${e.javaClass.simpleName}: ${e.message}")
+                status(friendly(e))
+            } finally {
+                printer?.disconnect()
+                buttons.forEach { it.isEnabled = true }
+            }
+        }
+    }
+
+    private fun friendly(e: Exception): String {
+        val m = e.message.orEmpty()
+        return when {
+            m.contains("timeout", true) && m.contains("0x8E", true) ->
+                "LA IMPRESORA NO RESPONDIÓ AL AJUSTE. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
+            m.contains("timeout waiting", true) && m.contains("8F", true) ->
+                "LA IMPRESORA NO RESPONDIÓ AL AJUSTE. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
+            m.contains("error after", true) ->
+                "LA IMPRESORA RESPONDIÓ CON ERROR. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
+            m.contains("No NIIMBOT D110_M", true) || m.contains("could be reached", true) ->
+                "NO SE ENCONTRÓ LA D110_M. ENCIÉNDELA Y DESCONÉCTALA DE NIIMBOT Y CORNUCOPIA."
+            m.contains("Bluetooth is turned off", true) -> "BLUETOOTH ESTÁ APAGADO."
+            else -> "NO SE PUDO COMPLETAR: ${m.uppercase()}"
+        }
+    }
+
+    // ------------------------------------------------------------------ permisos
+
+    private fun permissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        else listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun withPermission(action: () -> Unit) {
+        val missing = permissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) { action(); return }
+        pending = action
+        requestPermissions(missing.toTypedArray(), REQUEST_BLUETOOTH)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+        val action = pending
+        pending = null
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) action?.invoke()
+        else status("SIN EL PERMISO DE DISPOSITIVOS CERCANOS NO SE PUEDE HABLAR CON LA IMPRESORA.")
+    }
+
+    // ------------------------------------------------------------------ vista
+
+    private fun status(message: String) {
+        statusText.text = message
+    }
+
+    private fun log(line: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        logLines.add("$time $line")
+        while (logLines.size > 40) logLines.removeAt(0)
+        logText.text = logLines.joinToString("\n")
+    }
+
+    private fun text(value: String) = TextView(this).apply {
+        text = value
+        textSize = 14f
+        setTextColor(ink)
+    }
+
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.parseColor("#6B4A33"))
+        setPadding(0, dp(6), 0, dp(4))
+    }
+
+    private fun button(value: String, color: Int, onClick: () -> Unit) = Button(this).apply {
+        text = value
+        textSize = 16f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        background = rounded(color, Color.TRANSPARENT)
+        minHeight = dp(56)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(6) }
+        buttons.add(this)
+    }
+
+    private fun rounded(fill: Int, stroke: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(18).toFloat()
+        if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+    }
+
+    private fun dp(value: Int) = Math.round(value * resources.displayMetrics.density)
+
+    private companion object {
+        const val REQUEST_BLUETOOTH = 41
+    }
+}

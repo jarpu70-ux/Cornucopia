@@ -219,6 +219,20 @@ class NiimbotPrinter(
         return last
     }
 
+    /**
+     * EXPERIMENTAL. LabelPositioningCalibration (0x8E -> 0x8F). La wiki de la comunidad
+     * lo documenta sin saber exactamente qué hace ("avienta un poco de papel").
+     * Devuelve true si la impresora responde 01 (aceptado).
+     */
+    suspend fun labelPositioningCalibration(value: Int = 1, timeoutMs: Long = 15_000L): Boolean {
+        val p = transceive(
+            NiimbotPacket(Opcodes.LABEL_POSITIONING_CALIBRATION, byteArrayOf(value.toByte())),
+            Opcodes.R_LABEL_POSITIONING_CALIBRATION,
+            timeoutMs,
+        )
+        return p.data.isNotEmpty() && p.data[0].toInt() == 1
+    }
+
     suspend fun readStatus(): PrintStatus {
         val p = transceive(NiimbotPacket(Opcodes.PRINT_STATUS, byteArrayOf(1)), Opcodes.R_PRINT_STATUS)
         val d = p.data

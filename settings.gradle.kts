@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Cornucopia"
-include(":app", ":niimbot-driver")
+include(":app", ":niimbot-driver", ":ajuste")
