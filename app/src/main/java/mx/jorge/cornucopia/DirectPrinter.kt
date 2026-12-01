@@ -1,6 +1,12 @@
 package mx.jorge.cornucopia
 
+import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.provider.MediaStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,11 +24,11 @@ import kotlinx.coroutines.launch
 class DirectPrinter(context: Context) {
 
     companion object {
-        const val CODE128_D1_REDUCTION_MM = -0.05
         /** Stop del CODE 128 = 2331112: 4 barras y 3 espacios. */
         const val CODE128_STOP_ELEMENTS = 7
-        /** Guarda final de EAN-13 / EAN-8 / UPC = 101: barra, espacio y barra de 1 módulo. */
-        const val EAN_END_GUARD_ELEMENTS = 3
+        /** Carpeta de la galería donde se guarda la imagen exacta de cada impresión. */
+        const val LOG_FOLDER = "Pictures/Cornucopia/Registro"
+        private const val LOG_SCALE = 4
     }
 
     interface Callback {
@@ -48,6 +54,7 @@ class DirectPrinter(context: Context) {
         job = scope.launch {
             var printed = 0
             try {
+                labels.forEach { saveLog(it) }
                 PrintSession(appContext, scope).printAll(labels, object : PrintSession.Listener {
                     override fun onStatus(message: String) = callback.onStatus(message.uppercase())
                     override fun onPrinted(params: LabelParams) {
@@ -62,12 +69,46 @@ class DirectPrinter(context: Context) {
     }
 
     /**
-     * Receta validada en Calibración con 2503524009690011701 (todas leyeron):
-     * CODE 128 con D1 → barras engrosadas 0.05 mm (R-0.05); con D2 → sin cambio (R0).
-     * EAN/UPC no cambian.
+     * 1.6: sin engrosado en ninguna densidad. El R-0.05 de la 1.3–1.5 dejaba algunos
+     * espacios de 1 módulo con una sola columna blanca y a veces se cerraban al imprimir.
      */
-    private fun reductionFor(spec: DirectLabels.Spec, density: Int): Double =
-        if (spec.code128 && density == 1) CODE128_D1_REDUCTION_MM else 0.0
+    @Suppress("UNUSED_PARAMETER")
+    private fun reductionFor(spec: DirectLabels.Spec, density: Int): Double = 0.0
+
+    /**
+     * Registro: guarda en la galería la imagen exacta que se manda a la impresora
+     * (ampliada ×4 sin suavizar, para ver cada punto) con densidad, corrimiento y fecha
+     * en el nombre. Si falla, no detiene la impresión.
+     */
+    private fun saveLog(params: LabelParams) {
+        try {
+            val landscape = LabelRenderer.renderLandscape(params)
+            val big = Bitmap.createScaledBitmap(
+                landscape, landscape.width * LOG_SCALE, landscape.height * LOG_SCALE, false
+            )
+            landscape.recycle()
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val code = params.text.orEmpty().filter { it.isLetterOrDigit() }.take(24)
+            val name = String.format(
+                Locale.US, "IMP_%s_%s_D%d_R%s_C%s_v1.6.png",
+                stamp, code, params.density,
+                LabelParams.trim(params.reductionMm), LabelParams.trim(params.offsetMm)
+            )
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, LOG_FOLDER)
+            }
+            val resolver = appContext.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { big.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            big.recycle()
+        } catch (_: Exception) {
+            // El registro es solo de diagnóstico.
+        }
+    }
 
     fun release() {
         scope.cancel()
@@ -87,6 +128,8 @@ class DirectPrinter(context: Context) {
         widths = spec.widths,
         text = spec.text,
         offsetMm = PrintSettings.offsetMm(appContext),
-        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else EAN_END_GUARD_ELEMENTS,
+        // EAN/UPC: igual que en la 1.3/1.4 (sin guarda nítida ni espacios protegidos).
+        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
+        protectSpaces = spec.code128,
     )
 }

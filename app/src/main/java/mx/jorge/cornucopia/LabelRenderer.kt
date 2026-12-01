@@ -33,6 +33,12 @@ data class LabelParams(
      * enteros, sin aserrado ni engrosado. 7 = el símbolo Stop del CODE 128.
      */
     val crispTailElements: Int = 0,
+    /**
+     * Espacios protegidos: cada espacio entre barras conserva al menos 2 columnas (puntos)
+     * completamente blancas, sin puntos sueltos del aserrado. Evita que los espacios de
+     * 1 módulo (~2.4 puntos) queden con una sola columna blanca y se cierren al imprimir.
+     */
+    val protectSpaces: Boolean = false,
 ) {
     fun summary(): String = String.format(
         Locale.US, "#%d D%d L%s R%s %s", id, density,
@@ -136,6 +142,35 @@ object LabelRenderer {
         }
         val pixels = IntArray(w * h)
         if (p.dither) floydSteinberg(lum, pixels, w, h) else threshold(lum, pixels)
+
+        // Espacios protegidos (antes del Stop nítido, que se dibuja encima).
+        if (p.protectSpaces) {
+            var edge = startX
+            var bar = true
+            for (wd in widths) {
+                val next = edge + wd * moduleDots
+                if (!bar) {
+                    // El espacio real va de la orilla de una barra a la de la siguiente,
+                    // contando el engrosado/reducción que se haya aplicado a las barras.
+                    // Barra = [x + r/2, x + ancho - r/2], así que el espacio = [orilla - r/2, siguiente + r/2].
+                    val spaceA = edge - reductionDots / 2.0
+                    val spaceB = next + reductionDots / 2.0
+                    val center = (spaceA + spaceB) / 2.0
+                    var c0 = Math.round(center - 1.0).toInt()
+                    var c1 = c0 + 2
+                    // Más todas las columnas que caen completas dentro del espacio.
+                    c0 = minOf(c0, Math.ceil(spaceA).toInt())
+                    c1 = maxOf(c1, Math.floor(spaceB).toInt())
+                    c0 = c0.coerceIn(0, w)
+                    c1 = c1.coerceIn(0, w)
+                    for (row in barsTop until barsTop + barsPx) {
+                        for (col in c0 until c1) pixels[row * w + col] = Color.WHITE
+                    }
+                }
+                edge = next
+                bar = !bar
+            }
+        }
 
         // Final nítido (Stop): cada orilla cae en un punto entero, cada barra es negra sólida y
         // cada espacio blanco limpio. Se aplica después del aserrado para que el error que reparte
