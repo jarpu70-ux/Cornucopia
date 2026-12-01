@@ -21,6 +21,8 @@ class DirectPrinter(context: Context) {
         const val CODE128_D1_REDUCTION_MM = -0.05
         /** Stop del CODE 128 = 2331112: 4 barras y 3 espacios. */
         const val CODE128_STOP_ELEMENTS = 7
+        /** Guarda final de EAN-13 / EAN-8 / UPC = 101: barra, espacio y barra de 1 módulo. */
+        const val EAN_END_GUARD_ELEMENTS = 3
     }
 
     interface Callback {
@@ -85,6 +87,6 @@ class DirectPrinter(context: Context) {
         widths = spec.widths,
         text = spec.text,
         offsetMm = PrintSettings.offsetMm(appContext),
-        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
+        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else EAN_END_GUARD_ELEMENTS,
     )
 }
