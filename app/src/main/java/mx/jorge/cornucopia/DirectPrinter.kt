@@ -17,6 +17,10 @@ import kotlinx.coroutines.launch
  */
 class DirectPrinter(context: Context) {
 
+    companion object {
+        const val CODE128_D1_REDUCTION_MM = -0.05
+    }
+
     interface Callback {
         fun onStatus(message: String)
         fun onDone(printed: Int, total: Int)
@@ -53,6 +57,14 @@ class DirectPrinter(context: Context) {
         }
     }
 
+    /**
+     * Receta validada en Calibración con 2503524009690011701 (todas leyeron):
+     * CODE 128 con D1 → barras engrosadas 0.05 mm (R-0.05); con D2 → sin cambio (R0).
+     * EAN/UPC no cambian.
+     */
+    private fun reductionFor(spec: DirectLabels.Spec, density: Int): Double =
+        if (spec.code128 && density == 1) CODE128_D1_REDUCTION_MM else 0.0
+
     fun release() {
         scope.cancel()
     }
@@ -63,7 +75,7 @@ class DirectPrinter(context: Context) {
         density = density,
         barsLengthMm = spec.lengthMm,
         barsHeightMm = spec.heightMm,
-        reductionMm = 0.0,
+        reductionMm = reductionFor(spec, density),
         dither = true,
         showNumber = true,
         numberHeightMm = 1.0,

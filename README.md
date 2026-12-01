@@ -1,8 +1,13 @@
-# Cornucopia 1.2
+# Cornucopia 1.3
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.3
+
+- **IMPRIMIR con T1.2** usa el CODE 128 normal (el mismo de Calibración). El lector entrega los mismos dígitos y la letra se sigue imprimiendo abajo, pero el patrón tiene menos barras finas y lee mejor. El PNG y «Imprimir en NIIMBOT» siguen con el patrón T1.2 original.
+- **Receta validada** para CODE 128 en impresión directa: D1 con barras engrosadas 0.05 mm (R-0.05) y D2 sin cambio (R0).
 
 ## Cambios de la 1.2
 

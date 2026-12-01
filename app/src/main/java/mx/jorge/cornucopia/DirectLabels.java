@@ -33,12 +33,15 @@ public final class DirectLabels {
         public final String text;
         public final double lengthMm;
         public final double heightMm;
+        /** CODE 128: usa la receta validada en Calibración (D1 con barras engrosadas). */
+        public final boolean code128;
 
-        Spec(List<Integer> widths, String text, double lengthMm, double heightMm) {
+        Spec(List<Integer> widths, String text, double lengthMm, double heightMm, boolean code128) {
             this.widths = widths;
             this.text = text;
             this.lengthMm = lengthMm;
             this.heightMm = heightMm;
+            this.code128 = code128;
         }
     }
 
@@ -51,9 +54,11 @@ public final class DirectLabels {
             throws Exception {
         switch (kind) {
             case CODE128: {
-                Code128Codec.Encoded encoded = t12
-                        ? Code128Codec.encodeT12Digits(payload)
-                        : Code128Codec.encode(payload);
+                // T1.2 se imprime con el CODE 128 normal (el de Calibración): el lector entrega
+                // los mismos dígitos, pero el patrón T1.2 tiene muchas más barras de 1 módulo
+                // (20 contra 13 en 2503524009690011701) y sale más frágil en la D110_M.
+                // El PNG y la impresión con NIIMBOT siguen usando el patrón T1.2 original.
+                Code128Codec.Encoded encoded = Code128Codec.encode(payload);
                 String verified = Code128Codec.decodeAndValidate(encoded.symbols);
                 if (!payload.equals(verified)) {
                     throw new IllegalStateException("El contenido verificado no coincide.");
@@ -64,13 +69,13 @@ public final class DirectLabels {
                     for (int i = 0; i < pattern.length(); i++) widths.add(pattern.charAt(i) - '0');
                 }
                 String text = displayCode == null || displayCode.isEmpty() ? payload : displayCode;
-                return new Spec(widths, text, CODE128_LENGTH_MM, CODE128_HEIGHT_MM);
+                return new Spec(widths, text, CODE128_LENGTH_MM, CODE128_HEIGHT_MM, true);
             }
             case EAN13: {
                 Ean13Codec.validate(payload);
                 List<Integer> widths = runs(Ean13Codec.encode(payload));
                 String text = payload.substring(0, 1) + " " + payload.substring(1, 7) + " " + payload.substring(7);
-                return new Spec(widths, text, EAN13_LENGTH_MM, EAN_HEIGHT_MM);
+                return new Spec(widths, text, EAN13_LENGTH_MM, EAN_HEIGHT_MM, false);
             }
             case EAN8:
             case UPCA:
@@ -85,7 +90,7 @@ public final class DirectLabels {
                 List<Integer> widths = runs(bits.toString());
                 int modules = 0;
                 for (int w : widths) modules += w;
-                return new Spec(widths, formatText(kind, payload), modules * EAN_MODULE_MM, EAN_HEIGHT_MM);
+                return new Spec(widths, formatText(kind, payload), modules * EAN_MODULE_MM, EAN_HEIGHT_MM, false);
             }
             default:
                 throw new IllegalArgumentException("Formato no compatible con la impresión directa.");
