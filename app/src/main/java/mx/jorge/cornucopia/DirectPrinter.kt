@@ -19,6 +19,8 @@ class DirectPrinter(context: Context) {
 
     companion object {
         const val CODE128_D1_REDUCTION_MM = -0.05
+        /** Stop del CODE 128 = 2331112: 4 barras y 3 espacios. */
+        const val CODE128_STOP_ELEMENTS = 7
     }
 
     interface Callback {
@@ -83,5 +85,6 @@ class DirectPrinter(context: Context) {
         widths = spec.widths,
         text = spec.text,
         offsetMm = PrintSettings.offsetMm(appContext),
+        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
     )
 }

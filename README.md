@@ -1,8 +1,12 @@
-# Cornucopia 1.3
+# Cornucopia 1.4
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.4
+
+- **Stop nítido**: en la impresión directa de CODE 128, el símbolo final (Stop) se dibuja con orillas en puntos enteros, sin aserrado ni engrosado, y con sus espacios de 1 módulo siempre blancos.
 
 ## Cambios de la 1.3
 

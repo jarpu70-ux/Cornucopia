@@ -28,6 +28,11 @@ data class LabelParams(
     val text: String? = null,
     /** Corrimiento a lo largo de la etiqueta, en mm. Positivo = hacia la derecha al leerla. */
     val offsetMm: Double = 0.0,
+    /**
+     * Cuántos elementos finales (barras y espacios) se dibujan nítidos: orillas en puntos
+     * enteros, sin aserrado ni engrosado. 7 = el símbolo Stop del CODE 128.
+     */
+    val crispTailElements: Int = 0,
 ) {
     fun summary(): String = String.format(
         Locale.US, "#%d D%d L%s R%s %s", id, density,
@@ -131,6 +136,32 @@ object LabelRenderer {
         }
         val pixels = IntArray(w * h)
         if (p.dither) floydSteinberg(lum, pixels, w, h) else threshold(lum, pixels)
+
+        // Final nítido (Stop): cada orilla cae en un punto entero, cada barra es negra sólida y
+        // cada espacio blanco limpio. Se aplica después del aserrado para que el error que reparte
+        // Floyd–Steinberg no deje puntos sueltos dentro de los espacios de 1 módulo.
+        val tail = p.crispTailElements.coerceIn(0, widths.size)
+        if (tail > 0) {
+            val tailStartIndex = widths.size - tail
+            var edge = startX
+            for (i in 0 until tailStartIndex) edge += widths[i] * moduleDots
+            var bar = tailStartIndex % 2 == 0
+            for (i in tailStartIndex until widths.size) {
+                val next = edge + widths[i] * moduleDots
+                val c0 = Math.round(edge).toInt().coerceIn(0, w)
+                val c1 = Math.round(next).toInt().coerceIn(0, w)
+                for (row in barsTop until barsTop + barsPx) {
+                    for (col in c0 until c1) pixels[row * w + col] = if (bar) Color.BLACK else Color.WHITE
+                }
+                edge = next
+                bar = !bar
+            }
+            // Blanco limpio después del Stop (zona de silencio derecha), por si el aserrado
+            // de la última barra dejó puntos sueltos.
+            val quietEnd = Math.round(edge).toInt().coerceIn(0, w)
+            val quietTo = (quietEnd + 2).coerceAtMost(w)
+            for (row in barsTop until barsTop + barsPx) for (col in quietEnd until quietTo) pixels[row * w + col] = Color.WHITE
+        }
 
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
