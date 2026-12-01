@@ -42,6 +42,8 @@ class CalibracionActivity : Activity() {
     private lateinit var codeField: EditText
     private lateinit var lengthsField: EditText
     private lateinit var reductionsField: EditText
+    private lateinit var offsetsField: EditText
+    private lateinit var printOffsetField: EditText
     private lateinit var heightField: EditText
     private lateinit var numberHeightField: EditText
     private val densityBoxes = ArrayList<CheckBox>()
@@ -70,6 +72,11 @@ class CalibracionActivity : Activity() {
         restoreForm()
         refreshPreview()
         refreshHistory()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::printOffsetField.isInitialized) saveForm()
     }
 
     override fun onDestroy() {
@@ -123,6 +130,10 @@ class CalibracionActivity : Activity() {
             root, "REDUCCIÓN DE BARRAS (MM) · VARIOS CON COMA",
             InputType.TYPE_CLASS_TEXT, "0", "Ej. 0, 0.05, 0.1  (negativo = engrosar)"
         )
+        offsetsField = field(
+            root, "CORRIMIENTO (MM) · VARIOS CON COMA",
+            InputType.TYPE_CLASS_TEXT, "0", "Ej. 0, 0.5, 1  (positivo = a la derecha, negativo = a la izquierda)"
+        )
         heightField = field(root, "ALTO DE BARRAS (MM)", decimalInput(), "6")
         numberHeightField = field(root, "ALTO DEL NÚMERO (MM)", decimalInput(), "1")
 
@@ -145,6 +156,12 @@ class CalibracionActivity : Activity() {
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        printOffsetField = field(
+            root, "CORRIMIENTO QUE USA EL BOTÓN IMPRIMIR (MM)",
+            InputType.TYPE_CLASS_TEXT, LabelParams.trim(PrintSettings.offsetMm(this)),
+            "Positivo = a la derecha. Se guarda al salir."
+        )
 
         printButton = button("IMPRIMIR", brown) { onPrintClicked() }
         root.addView(printButton, buttonParams(top = 16))
@@ -197,7 +214,7 @@ class CalibracionActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) = refreshPreview()
         }
-        listOf(codeField, lengthsField, reductionsField, heightField, numberHeightField)
+        listOf(codeField, lengthsField, reductionsField, offsetsField, heightField, numberHeightField)
             .forEach { it.addTextChangedListener(watcher) }
 
         return ScrollView(this).apply {
@@ -276,18 +293,20 @@ class CalibracionActivity : Activity() {
         require(densities.isNotEmpty()) { "Elige al menos una densidad." }
         val lengths = parseList(lengthsField, "largo de barras")
         val reductions = parseList(reductionsField, "reducción de barras")
+        val offsets = parseList(offsetsField, "corrimiento")
         val height = parseOne(heightField, "alto de barras")
         val numberHeight = parseOne(numberHeightField, "alto del número")
 
         val jobs = ArrayList<LabelParams>()
         var id = firstId
-        for (length in lengths) for (reduction in reductions) for (density in densities) {
+        for (length in lengths) for (reduction in reductions) for (offset in offsets) for (density in densities) {
             jobs.add(
                 LabelParams(
                     id = id++, payload = code, density = density,
                     barsLengthMm = length, barsHeightMm = height, reductionMm = reduction,
                     dither = ditherBox.isChecked, showNumber = numberBox.isChecked,
                     numberHeightMm = numberHeight, showParams = paramsBox.isChecked,
+                    offsetMm = offset,
                 )
             )
         }
@@ -485,6 +504,7 @@ class CalibracionActivity : Activity() {
             .putString("code", codeField.text.toString())
             .putString("lengths", lengthsField.text.toString())
             .putString("reductions", reductionsField.text.toString())
+            .putString("offsets", offsetsField.text.toString())
             .putString("height", heightField.text.toString())
             .putString("numberHeight", numberHeightField.text.toString())
             .putString("densities", densityBoxes.mapIndexedNotNull { i, b -> if (b.isChecked) i + 1 else null }.joinToString(","))
@@ -492,6 +512,8 @@ class CalibracionActivity : Activity() {
             .putBoolean("number", numberBox.isChecked)
             .putBoolean("params", paramsBox.isChecked)
             .apply()
+        printOffsetField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+            ?.let { PrintSettings.setOffsetMm(this, it) }
     }
 
     private fun restoreForm() {
@@ -499,6 +521,7 @@ class CalibracionActivity : Activity() {
         p.getString("code", null)?.let { codeField.setText(it) }
         p.getString("lengths", null)?.let { lengthsField.setText(it) }
         p.getString("reductions", null)?.let { reductionsField.setText(it) }
+        p.getString("offsets", null)?.let { offsetsField.setText(it) }
         p.getString("height", null)?.let { heightField.setText(it) }
         p.getString("numberHeight", null)?.let { numberHeightField.setText(it) }
         val densities = (p.getString("densities", null) ?: "1,2,3").split(',').mapNotNull { it.toIntOrNull() }

@@ -70,5 +70,6 @@ class DirectPrinter(context: Context) {
         showParams = false,
         widths = spec.widths,
         text = spec.text,
+        offsetMm = PrintSettings.offsetMm(appContext),
     )
 }

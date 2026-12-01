@@ -26,11 +26,13 @@ data class LabelParams(
     val widths: List<Int>? = null,
     /** Texto bajo las barras. null = [payload]. */
     val text: String? = null,
+    /** Corrimiento a lo largo de la etiqueta, en mm. Positivo = hacia la derecha al leerla. */
+    val offsetMm: Double = 0.0,
 ) {
     fun summary(): String = String.format(
         Locale.US, "#%d D%d L%s R%s %s", id, density,
         trim(barsLengthMm), trim(reductionMm), if (dither) "ASE" else "LISO"
-    )
+    ) + if (offsetMm == 0.0) "" else " C" + (if (offsetMm > 0) "+" else "") + trim(offsetMm)
 
     companion object {
         fun trim(value: Double): String {
@@ -103,7 +105,11 @@ object LabelRenderer {
 
         // Cobertura de negro de cada columna (0..1) con orillas fraccionarias.
         val coverage = DoubleArray(LABEL_PX)
-        var x = (LABEL_PX - lengthDots) / 2.0
+        val offsetDots = p.offsetMm * DOTS_PER_MM
+        var x = (LABEL_PX - lengthDots) / 2.0 + offsetDots
+        require(x >= 0.0 && x + lengthDots <= LABEL_PX) {
+            "Con ese corrimiento (${LabelParams.trim(p.offsetMm)} mm) el código se sale de la etiqueta."
+        }
         val startX = x
         var isBar = true
         for (w in widths) {
@@ -130,7 +136,7 @@ object LabelRenderer {
         out.setPixels(pixels, 0, w, 0, 0, w, h)
 
         if (p.showNumber) {
-            drawText(out, p.text ?: p.payload, numberTop, numberPx, w / 2f, Paint.Align.CENTER, lengthDots.toFloat())
+            drawText(out, p.text ?: p.payload, numberTop, numberPx, (w / 2.0 + offsetDots).toFloat(), Paint.Align.CENTER, lengthDots.toFloat())
         }
         if (p.showParams) {
             drawText(out, p.summary(), paramsTop, paramsPx, startX.toFloat(), Paint.Align.LEFT, lengthDots.toFloat())

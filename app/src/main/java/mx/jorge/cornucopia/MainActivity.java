@@ -990,9 +990,14 @@ public final class MainActivity extends Activity {
                 .create();
         dialog.setCanceledOnTouchOutside(true);
 
-        row.addView(densityButton("D1", dialog, spec, new int[]{1}, primaryButton("D1")));
-        row.addView(densityButton("D2", dialog, spec, new int[]{2}, primaryButton("D2")));
-        row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, accentButton("D1 & 2")));
+        // CODE 128: D1 (probada con el lector difícil). EAN/UPC: D2, porque con D1
+        // las barras pueden salir demasiado delgadas.
+        boolean recommendD2 = kind != BarcodeKind.CODE128;
+        row.addView(densityButton("D1", dialog, spec, new int[]{1},
+                recommendD2 ? primaryButton("D1") : accentButton("D1\nSUGERIDA")));
+        row.addView(densityButton("D2", dialog, spec, new int[]{2},
+                recommendD2 ? accentButton("D2\nSUGERIDA") : primaryButton("D2")));
+        row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, secondaryButton("D1 & 2")));
         dialog.show();
     }
 
@@ -1003,7 +1008,9 @@ public final class MainActivity extends Activity {
         params.setMargins(dp(4), dp(6), dp(4), dp(9));
         button.setLayoutParams(params);
         button.setMinHeight(dp(64));
-        button.setTextSize(label.length() > 2 ? 14f : 18f);
+        boolean twoLines = button.getText().toString().contains("\n");
+        button.setTextSize(twoLines ? 13f : (label.length() > 2 ? 14f : 17f));
+        button.setMaxLines(2);
         button.setPadding(dp(4), dp(10), dp(4), dp(10));
         button.setOnClickListener(v -> {
             dialog.dismiss();

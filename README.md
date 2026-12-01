@@ -1,8 +1,14 @@
-# Cornucopia 1.1
+# Cornucopia 1.2
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.2
+
+- **Corrimiento**: el botón IMPRIMIR mueve el código 0.8 mm a la derecha para centrarlo (la D110_M lo dejaba cargado a la izquierda y el margen de 1.5 mm no alcanzaba sobre fondos oscuros). Se ajusta en CALIBRACIÓN DE IMPRESORA → «Corrimiento que usa el botón IMPRIMIR».
+- **Calibración**: campo nuevo «Corrimiento (mm)» con varios valores separados por coma; la etiqueta lo muestra como `C+0.8`.
+- **Densidad sugerida**: en la ventana IMPRIMIR, D1 para CODE 128 y D2 para EAN/UPC (con D1 sus barras pueden salir demasiado delgadas).
 
 ## Cambios de la 1.1
 
