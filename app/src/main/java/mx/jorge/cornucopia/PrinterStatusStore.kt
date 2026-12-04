@@ -97,6 +97,47 @@ object PrinterStatusStore {
         return "$name\nBATERÍA: $battery · $roll\n$label$chip\nACTUALIZADO: $time"
     }
 
+    /** Aviso de rollo por acabarse: menos de este número de etiquetas. */
+    const val LOW_ROLL = 15
+
+    /** Etiquetas restantes, o -1 si no hay dato. */
+    @JvmStatic
+    fun remaining(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains("total")) return -1
+        return (p.getInt("total", 0) - p.getInt("used", 0)).coerceAtLeast(0)
+    }
+
+    @JvmStatic
+    fun rollIsLow(context: Context): Boolean = remaining(context).let { it in 0 until LOW_ROLL }
+
+    @JvmStatic
+    fun batteryShort(context: Context): String = batteryText(prefs(context).getInt("battery", -1))
+        .replace(" ", "").replace("SINDATO", "—")
+
+    /** Una línea: "D11_H · 🔋 75% · 🏷 96/150 · 50 MM" */
+    @JvmStatic
+    fun compactLine(context: Context): String {
+        val p = prefs(context)
+        if (!p.contains("time")) return "SIN DATOS DE LA IMPRESORA"
+        val name = p.getString("printer", "NIIMBOT").orEmpty().removePrefix("NIIMBOT ").uppercase(Locale.ROOT)
+        val roll = if (p.contains("total")) "${remaining(context)}/${p.getInt("total", 0)}" else "—"
+        val mm = PrintSettings.effectiveLabelMm(context)
+        val mark = when {
+            PrintSettings.labelMode(context) != PrintSettings.LABEL_AUTO -> " FIJA"
+            p.contains("detected") -> ""
+            else -> " ?"
+        }
+        return "$name · 🔋 ${batteryShort(context)} · 🏷 $roll · $mm MM$mark"
+    }
+
+    @JvmStatic
+    fun updatedText(context: Context): String {
+        val p = prefs(context)
+        if (!p.contains("time")) return ""
+        return "ACTUALIZADO " + SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(p.getLong("time", 0)))
+    }
+
     /** 0..1 del rollo restante, o -1 si no hay dato. */
     @JvmStatic
     fun rollFraction(context: Context): Double {

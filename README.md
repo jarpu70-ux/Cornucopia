@@ -1,8 +1,19 @@
-# Cornucopia 1.12
+# Cornucopia 1.13
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.13
+
+- **Buscar por nombre o por peso** en el Catálogo (un número busca ± 20 de peso y también en el nombre; texto busca palabras sin importar acentos). T1, T1.2 y T2 tienen un campo BUSCAR que filtra la lista.
+- **REPETIR ÚLTIMA IMPRESIÓN** en la pantalla principal (mismo producto y densidades).
+- **Vista previa real** en la ventana IMPRIMIR: la etiqueta tal como saldrá (largo y centrado con la impresora, rollo y receta actuales) y la receta usada.
+- **Pantalla principal compacta**: una línea `D11_H · 🔋 75% · 🏷 96/150 · 50 MM` (tócala para el detalle) y botones en dos columnas.
+- **Aviso naranja de rollo** con menos de 15 etiquetas (también en la ventana IMPRIMIR y en el widget).
+- **Conexión rápida**: la impresora se queda conectada 3 minutos después de imprimir; la siguiente sale sin esperar. Botón **SOLTAR** para liberarla antes (y se suelta sola al ir a la app NIIMBOT).
+- **Historial** de impresiones: qué, cuándo, impresora, etiqueta, receta (L/R/C), densidad, y si falló; tocar una la vuelve a imprimir.
+- **Widget** para la pantalla de inicio: batería, rollo, imagen de la última etiqueta impresa con sus parámetros, y botón **REPETIR ÚLTIMA** (abre la ventana IMPRIMIR con vista previa; no imprime a ciegas).
 
 ## Cambios de la 1.12
 

@@ -3,4 +3,5 @@
     <string name="app_name">Cornucopia</string>
     <string name="automation_label">Cornucopia · Automatización NIIMBOT</string>
     <string name="automation_description">SOLO ACTÚA DENTRO DE LA APP OFICIAL NIIMBOT: ESPERA 15 SEGUNDOS Y ABRE SU PLANTILLA BLANCA. SI NIIMBOT NO ESTÁ AL FRENTE, NO TOCA NADA. NO REALIZA NINGUNA OTRA ACCIÓN.</string>
+    <string name="widget_description">Batería, rollo y última etiqueta impresa, con botón para repetirla.</string>
 </resources>

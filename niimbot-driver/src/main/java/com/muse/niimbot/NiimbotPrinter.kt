@@ -265,9 +265,13 @@ class NiimbotPrinter(
         val waiter = scope.async {
             packets.filter { it.type == expect || it.type == Opcodes.R_ERROR }.first()
         }
-        send(req)
-        val resp = withTimeoutOrNull(timeoutMs) { waiter.await() }
-        waiter.cancel()
+        // try/finally: si a quien llama lo cancelan (withTimeout), el waiter no queda huérfano.
+        val resp = try {
+            send(req)
+            withTimeoutOrNull(timeoutMs) { waiter.await() }
+        } finally {
+            waiter.cancel()
+        }
         if (resp == null) throw NiimbotException("timeout waiting for ${Opcodes.name(expect)} after ${req.name}")
         if (resp.type == Opcodes.R_ERROR) throw NiimbotException("printer returned error after ${req.name}")
         return resp

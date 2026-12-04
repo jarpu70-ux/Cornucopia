@@ -48,7 +48,31 @@ class DirectPrinter(context: Context) {
         LabelRenderer.renderLandscape(params(spec, 1, 1)).recycle()
     }
 
-    fun print(spec: DirectLabels.Spec, densities: IntArray, callback: Callback) {
+    /**
+     * Imagen de cómo saldrá la etiqueta con la impresora, el rollo y la receta actuales
+     * (antes de conectar). Lleva un marco gris en la orilla de la etiqueta.
+     */
+    fun preview(spec: DirectLabels.Spec, density: Int): Bitmap {
+        val p = params(spec, 1, density)
+        val label = LabelRenderer.renderLandscape(p)
+        val pad = 3
+        val out = Bitmap.createBitmap(label.width + pad * 2, label.height + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.rgb(205, 181, 146))
+        canvas.drawBitmap(label, pad.toFloat(), pad.toFloat(), null)
+        label.recycle()
+        return out
+    }
+
+    /** Texto de la receta que se usará: "D11_H · 50 MM · L47 R0 C0". */
+    fun previewText(spec: DirectLabels.Spec): String {
+        val p = params(spec, 1, 1)
+        return "${p.printer.name} · ETIQUETA ${LabelParams.trim(p.labelMm)} MM · " +
+            "L${LabelParams.trim(p.barsLengthMm)} R${LabelParams.trim(p.reductionMm)} C${LabelParams.trim(p.offsetMm)}"
+    }
+
+    @JvmOverloads
+    fun print(spec: DirectLabels.Spec, densities: IntArray, callback: Callback, request: PrintLog.Request? = null) {
         if (isBusy) return
         val labels = densities.mapIndexed { index, density -> params(spec, index + 1, density) }
         job = scope.launch {
@@ -58,12 +82,20 @@ class DirectPrinter(context: Context) {
                     override fun onStatus(message: String) = callback.onStatus(message.uppercase())
                     override fun onPrinted(params: LabelParams) {
                         saveLog(params)
+                        PrintLog.recordPrinted(appContext, request, params)
                         printed++
                     }
                 })
+                if (request != null) PrintLog.setLastRequest(appContext, request)
+                CornucopiaWidget.updateAll(appContext)
                 callback.onDone(printed, labels.size)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                callback.onError(PrintSession.friendlyMessage(e), printed, labels.size)
+                val message = PrintSession.friendlyMessage(e)
+                PrintLog.recordFailed(appContext, request, message)
+                CornucopiaWidget.updateAll(appContext)
+                callback.onError(message, printed, labels.size)
             }
         }
     }
@@ -113,7 +145,10 @@ class DirectPrinter(context: Context) {
                     override fun onStatus(message: String) {}
                     override fun onPrinted(params: LabelParams) {}
                 })
+                CornucopiaWidget.updateAll(appContext)
                 done.onFinished(null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 done.onFinished(PrintSession.friendlyMessage(e))
             }

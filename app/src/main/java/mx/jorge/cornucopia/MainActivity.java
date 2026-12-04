@@ -63,7 +63,6 @@ public final class MainActivity extends Activity {
     private DirectPrinter directPrinter;
     private Runnable pendingAfterPermission;
     private static final int REQUEST_BLUETOOTH = 41;
-    private static final double SEARCH_TOLERANCE = 20.0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -82,6 +81,33 @@ public final class MainActivity extends Activity {
                 .build();
         scanner = GmsBarcodeScanning.getClient(this, options);
         showHome();
+        if (savedInstanceState == null) handleLaunchIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunchIntent(intent);
+    }
+
+    /** Botón REPETIR ÚLTIMA del widget. */
+    private void handleLaunchIntent(Intent intent) {
+        if (intent == null || !CornucopiaWidget.ACTION_REPEAT_LAST.equals(intent.getAction())) return;
+        intent.setAction(null);
+        if (directPrinter.isBusy()) {
+            toast("Ya hay una impresión en curso.");
+            return;
+        }
+        repeatLastPrint();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        CornucopiaWidget.updateAll(this);
+        // Al volver (por ejemplo de CALIBRACIÓN) el estado pudo cambiar.
+        if (currentBackAction == null) showHome();
     }
 
     @Override
@@ -130,19 +156,25 @@ public final class MainActivity extends Activity {
 
         addPrinterStatusCard(content);
 
-        Button t1 = primaryButton("T1 · CODE 128");
+        PrintLog.Request last = PrintLog.lastRequest(this);
+        if (last != null) {
+            Button repeat = accentButton("Repetir última impresión\n" + lastLabel(last));
+            repeat.setTextSize(13f);
+            repeat.setMaxLines(2);
+            repeat.setOnClickListener(v -> repeatLastPrint());
+            content.addView(repeat);
+        }
+
+        Button t1 = primaryButton("T1\nCODE 128");
         t1.setOnClickListener(v -> showT1Products(catalog.getT1()));
-        content.addView(t1);
-
-        Button t12 = primaryButton("T1.2 · CODE 128");
+        Button t12 = primaryButton("T1.2\nCODE 128");
         t12.setOnClickListener(v -> showT12Products(catalog.getT12()));
-        content.addView(t12);
-
-        Button t2 = primaryButton("T2 · EAN-13");
+        Button t2 = primaryButton("T2\nEAN-13");
         t2.setOnClickListener(v -> showT2Products(catalog.getT2()));
-        content.addView(t2);
+        Button scannedCatalog = primaryButton("Catálogo");
+        scannedCatalog.setOnClickListener(v -> showScannedCatalog());
 
-        Button scannerButton = accentButton("Escanear código");
+        Button scannerButton = accentButton("Escanear\ncódigo");
         scannerButton.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("ESCANEAR CÓDIGO")
                 .setItems(new String[]{
@@ -155,27 +187,105 @@ public final class MainActivity extends Activity {
                 })
                 .setNegativeButton("CANCELAR", null)
                 .show());
-        content.addView(scannerButton);
+        Button history = accentButton("Historial");
+        history.setOnClickListener(v -> showHistory());
 
-        Button scannedCatalog = primaryButton("Catálogo");
-        scannedCatalog.setOnClickListener(v -> showScannedCatalog());
-        content.addView(scannedCatalog);
-
+        Button calibration = secondaryButton("Calibración");
+        calibration.setOnClickListener(v -> startActivity(new Intent(this, CalibracionActivity.class)));
+        Button backup = secondaryButton("Respaldo");
+        backup.setOnClickListener(v -> showBackup());
         Button trash = secondaryButton("Papelera");
         trash.setOnClickListener(v -> showTrash());
-        content.addView(trash);
-
-        Button restore = secondaryButton("Restaurar catálogo original");
+        Button restore = secondaryButton("Restaurar\noriginal");
         restore.setOnClickListener(v -> confirmRestore());
-        content.addView(restore);
 
-        Button backup = secondaryButton("Respaldo del catálogo");
-        backup.setOnClickListener(v -> showBackup());
-        content.addView(backup);
+        addGrid(content, t1, t12, t2, scannedCatalog, scannerButton, history,
+                calibration, backup, trash, restore);
+        setScreen(content);
+    }
 
-        Button calibration = secondaryButton("Calibración de impresora");
-        calibration.setOnClickListener(v -> startActivity(new Intent(this, CalibracionActivity.class)));
-        content.addView(calibration);
+    /** Botones en dos columnas. */
+    private void addGrid(LinearLayout content, Button... buttons) {
+        for (int i = 0; i < buttons.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(i + 2, buttons.length); j++) {
+                Button b = buttons[j];
+                b.setMaxLines(2);
+                b.setTextSize(13f);
+                b.setMinHeight(dp(60));
+                b.setPadding(dp(6), dp(8), dp(6), dp(8));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                lp.setMargins(j == i ? 0 : dp(5), dp(4), j == i ? dp(5) : 0, dp(6));
+                row.addView(b, lp);
+            }
+            if (buttons.length - i == 1) {
+                View spacer = new View(this);
+                row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+            content.addView(row, matchWrap());
+        }
+    }
+
+    // ------------------------------------------------------------ historial y repetir
+
+    private String lastLabel(PrintLog.Request r) {
+        String name = r.name == null || r.name.trim().isEmpty() ? r.displayCode : r.name;
+        return upper(name) + " · " + r.densitiesText();
+    }
+
+    /** Abre el diálogo de impresión con el último producto (con vista previa). */
+    private void repeatLastPrint() {
+        PrintLog.Request last = PrintLog.lastRequest(this);
+        if (last == null) {
+            toast("Todavía no hay una impresión para repetir.");
+            return;
+        }
+        showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12,
+                upper(last.name.isEmpty() ? last.displayCode : last.name), last.densities);
+    }
+
+    private void showHistory() {
+        currentBackAction = this::showHome;
+        LinearLayout content = screen("Historial");
+        List<PrintLog.Entry> entries = PrintLog.entries(this);
+        if (entries.isEmpty()) {
+            content.addView(body("Todavía no hay impresiones directas registradas."));
+        } else {
+            content.addView(body("Últimas " + entries.size() + " impresiones. Toca una para volver a imprimirla."));
+            for (PrintLog.Entry entry : entries) {
+                String mark = entry.ok ? "✓ " : "✗ ";
+                Button item = entry.ok ? primaryButton(mark + entry.title()) : secondaryButton(mark + entry.title());
+                item.setTextSize(13f);
+                content.addView(item);
+                TextView details = body(upper(entry.details));
+                details.setTextSize(11f);
+                details.setTextColor(entry.ok ? Color.rgb(107, 74, 51) : Color.rgb(196, 80, 26));
+                details.setPadding(dp(6), 0, dp(6), dp(6));
+                content.addView(details);
+                PrintLog.Request r = entry.request;
+                if (r == null) {
+                    item.setEnabled(false);
+                } else {
+                    item.setOnClickListener(v -> showPrintDialog(r.name, r.payload, r.displayCode, r.kind,
+                            r.t12, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities));
+                }
+            }
+            Button clear = secondaryButton("Borrar historial");
+            clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("BORRAR HISTORIAL")
+                    .setMessage("SE BORRA LA LISTA DE IMPRESIONES. LOS PRODUCTOS NO SE TOCAN.")
+                    .setPositiveButton("BORRAR", (d, w) -> {
+                        PrintLog.clear(this);
+                        showHistory();
+                    })
+                    .setNegativeButton("CANCELAR", null)
+                    .show());
+            content.addView(clear);
+        }
+        Button home = secondaryButton("Inicio");
+        home.setOnClickListener(v -> showHome());
+        content.addView(home);
         setScreen(content);
     }
 
@@ -428,9 +538,11 @@ public final class MainActivity extends Activity {
         LinearLayout content = screen("T1 · CODE 128");
         content.addView(body("Selecciona un producto. Para ordenarlo, mantenlo presionado y arrástralo. Para enviarlo a la papelera, mantenlo inmóvil durante dos segundos."));
         LinearLayout productList = verticalProductList();
+        EditText filter = addListFilter(content, productList);
         for (CatalogStore.T1Item product : products) {
             Button button = primaryButton(product.name);
             button.setTag(product.id);
+            button.setTag(R.id.search_text, product.name + " " + product.code + " " + product.weight);
             bindProductButton(button,
                     () -> showT1Editor(product),
                     () -> confirmMoveToTrash(product.name,
@@ -536,9 +648,11 @@ public final class MainActivity extends Activity {
         LinearLayout content = screen("T1.2 · CODE 128");
         content.addView(body("Selecciona un producto. Para ordenarlo, mantenlo presionado y arrástralo. Para enviarlo a la papelera, mantenlo inmóvil durante dos segundos."));
         LinearLayout productList = verticalProductList();
+        EditText filter = addListFilter(content, productList);
         for (CatalogStore.T12Item product : products) {
             Button button = primaryButton(product.name);
             button.setTag(product.id);
+            button.setTag(R.id.search_text, product.name + " " + product.first + " " + product.second + " " + product.third + " " + product.measure);
             bindProductButton(button,
                     () -> showT12Editor(product),
                     () -> confirmMoveToTrash(product.name,
@@ -651,9 +765,11 @@ public final class MainActivity extends Activity {
         LinearLayout content = screen("T2 · EAN-13");
         content.addView(body("Selecciona un producto. Para ordenarlo, mantenlo presionado y arrástralo. Para enviarlo a la papelera, mantenlo inmóvil durante dos segundos."));
         LinearLayout productList = verticalProductList();
+        EditText filter = addListFilter(content, productList);
         for (CatalogStore.T2Item product : products) {
             Button button = primaryButton(product.name);
             button.setTag(product.id);
+            button.setTag(R.id.search_text, product.name + " " + product.quantity + " " + product.unitPrice + " " + product.productCode);
             bindProductButton(button,
                     () -> showT2Editor(product),
                     () -> confirmMoveToTrash(product.name,
@@ -950,8 +1066,8 @@ public final class MainActivity extends Activity {
         content.addView(share);
 
         Button direct = primaryButton("Imprimir");
-        direct.setOnClickListener(v -> showPrintDialog(
-                payload, displayCode, kind, origin == Origin.T12, upper(displayCode)));
+        direct.setOnClickListener(v -> showPrintDialog(productName == null ? "" : productName,
+                payload, displayCode, kind, origin == Origin.T12, upper(displayCode), null));
         content.addView(direct);
 
         Button print = accentButton("Imprimir en NIIMBOT");
@@ -986,20 +1102,37 @@ public final class MainActivity extends Activity {
         setScreen(content);
     }
 
-    /** Tarjeta con batería y etiquetas restantes de la última impresora conectada. */
+    /** Tarjeta compacta: una línea con impresora · batería · rollo · etiqueta. */
     private void addPrinterStatusCard(LinearLayout content) {
+        // Aviso naranja de rollo por terminarse (menos de 15 etiquetas).
+        if (PrinterStatusStore.rollIsLow(this)) {
+            int left = PrinterStatusStore.remaining(this);
+            TextView low = body(left == 0 ? "⚠ ROLLO TERMINADO · CÁMBIALO ANTES DE IMPRIMIR"
+                    : "⚠ QUEDAN " + left + " ETIQUETAS · TEN UN ROLLO NUEVO A LA MANO");
+            low.setTextSize(13f);
+            low.setTypeface(Typeface.DEFAULT_BOLD);
+            low.setTextColor(Color.WHITE);
+            low.setGravity(Gravity.CENTER);
+            low.setBackgroundResource(R.drawable.button_primary);
+            LinearLayout.LayoutParams lowParams = matchWrap();
+            lowParams.setMargins(0, dp(8), 0, 0);
+            content.addView(low, lowParams);
+        }
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.field_metal);
         LinearLayout.LayoutParams cardParams = matchWrap();
-        cardParams.setMargins(0, dp(10), 0, dp(8));
+        cardParams.setMargins(0, dp(8), 0, dp(6));
         content.addView(card, cardParams);
 
-        TextView status = body(PrinterStatusStore.describe(this));
-        status.setTextSize(13f);
+        TextView status = body(PrinterStatusStore.compactLine(this));
+        status.setTextSize(14f);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         status.setTextColor(Color.rgb(58, 36, 21));
+        status.setGravity(Gravity.CENTER);
         status.setPadding(0, 0, 0, 0);
+        status.setOnClickListener(v -> showAlert("Impresora", PrinterStatusStore.describe(this)));
         card.addView(status);
 
         double fraction = PrinterStatusStore.rollFraction(this);
@@ -1009,11 +1142,20 @@ public final class MainActivity extends Activity {
             bar.setMax(100);
             bar.setProgress((int) Math.round(fraction * 100));
             bar.setProgressTintList(android.content.res.ColorStateList.valueOf(
-                    fraction < 0.15 ? Color.rgb(196, 80, 26) : Color.rgb(232, 113, 31)));
+                    PrinterStatusStore.rollIsLow(this) ? Color.rgb(196, 80, 26) : Color.rgb(232, 113, 31)));
             LinearLayout.LayoutParams barParams = matchWrap();
-            barParams.setMargins(0, dp(6), 0, 0);
+            barParams.setMargins(0, dp(4), 0, 0);
             card.addView(bar, barParams);
         }
+
+        String updated = PrinterStatusStore.updatedText(this);
+        TextView when = body(updated.isEmpty() ? "TOCA ACTUALIZAR CON LA IMPRESORA ENCENDIDA" : updated
+                + (PrinterLink.isOpen() ? " · CONECTADA" : ""));
+        when.setTextSize(11f);
+        when.setGravity(Gravity.CENTER);
+        when.setTextColor(Color.rgb(107, 74, 51));
+        when.setPadding(0, dp(2), 0, 0);
+        card.addView(when);
 
         // Enseñar el tamaño del rollo: inline si no se reconoció; si sí, opción para corregir.
         if (PrinterStatusStore.canTeachRoll(this)) {
@@ -1044,8 +1186,13 @@ public final class MainActivity extends Activity {
             }
         }
 
-        Button refresh = secondaryButton("Actualizar impresora");
-        refresh.setTextSize(13f);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(actions, matchWrap());
+
+        Button refresh = secondaryButton("Actualizar");
+        refresh.setTextSize(12f);
+        refresh.setMinHeight(dp(40));
         refresh.setOnClickListener(v -> withBluetoothPermission(() -> {
             refresh.setEnabled(false);
             refresh.setText("CONECTANDO…");
@@ -1054,7 +1201,23 @@ public final class MainActivity extends Activity {
                 if (error != null) showAlert("No se pudo leer la impresora", error);
             });
         }));
-        card.addView(refresh);
+        actions.addView(refresh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (PrinterLink.isOpen()) {
+            // La conexión se queda abierta 3 min tras imprimir; esto la suelta para la app NIIMBOT.
+            Button free = secondaryButton("Soltar");
+            free.setTextSize(12f);
+            free.setMinHeight(dp(40));
+            free.setOnClickListener(v -> {
+                PrinterLink.release();
+                toast("Impresora liberada.");
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    if (currentBackAction == null) showHome();
+                }, 400);
+            });
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            fp.setMargins(dp(8), 0, 0, 0);
+            actions.addView(free, fp);
+        }
     }
 
     private Button teachButton(int mm) {
@@ -1075,14 +1238,15 @@ public final class MainActivity extends Activity {
         if (items.isEmpty()) {
             content.addView(body("Todavía no hay productos. Escanea un código, genera su PNG y usa Agregar al catálogo."));
         } else {
-            TextView searchLabel = body("Buscar por peso (± 20)");
+            TextView searchLabel = body("Buscar por nombre o por peso (± 20)");
             searchLabel.setTextSize(12f);
             searchLabel.setTypeface(Typeface.DEFAULT_BOLD);
             searchLabel.setTextColor(Color.rgb(107, 74, 51));
             searchLabel.setPadding(0, 0, 0, dp(6));
             content.addView(searchLabel);
 
-            EditText search = decimalField("Peso a buscar", "");
+            EditText search = textField("");
+            search.setHint("NOMBRE O PESO");
             content.addView(search);
 
             LinearLayout results = new LinearLayout(this);
@@ -1122,33 +1286,71 @@ public final class MainActivity extends Activity {
         setScreen(content);
     }
 
-    /** Resultados dentro de ± SEARCH_TOLERANCE, el más cercano primero. */
+    /**
+     * Número: productos dentro de ± 20 de peso (el más cercano primero) y además los que
+     * tengan ese número en el nombre. Texto: productos cuyo nombre o código contenga todas
+     * las palabras, sin importar acentos.
+     */
     private void refreshSearchResults(LinearLayout results, List<CatalogStore.ScannedItem> items,
                                       String query) {
         results.removeAllViews();
-        Double target = parseWeight(query);
-        if (target == null) return;
-        List<CatalogStore.ScannedItem> matches = new ArrayList<>();
+        if (Search.normalize(query).isEmpty()) return;
+        final boolean numeric = Search.parseNumber(query) != null;
+        List<CatalogStore.ScannedItem> byWeight = new ArrayList<>();
+        List<CatalogStore.ScannedItem> byName = new ArrayList<>();
         for (CatalogStore.ScannedItem item : items) {
-            Double weight = parseWeight(item.weight);
-            if (weight != null && Math.abs(weight - target) <= SEARCH_TOLERANCE) matches.add(item);
+            if (numeric && Search.weightDiff(query, item.weight) != null) byWeight.add(item);
+            else if (Search.matchesText(query, item.name, item.payload)) byName.add(item);
         }
-        final double t = target;
-        Collections.sort(matches, (x, y) -> Double.compare(
-                Math.abs(parseWeight(x.weight) - t), Math.abs(parseWeight(y.weight) - t)));
-        if (matches.isEmpty()) {
-            TextView none = body("Sin productos dentro de ± 20.");
+        Collections.sort(byWeight, (x, y) -> Double.compare(
+                Math.abs(Search.weightDiff(query, x.weight)), Math.abs(Search.weightDiff(query, y.weight))));
+        if (byWeight.isEmpty() && byName.isEmpty()) {
+            TextView none = body(numeric ? "Sin productos dentro de ± 20 ni con ese número."
+                    : "Ningún producto con ese nombre.");
             none.setTextColor(Color.rgb(107, 74, 51));
             results.addView(none);
             return;
         }
-        for (CatalogStore.ScannedItem item : matches) {
-            double diff = parseWeight(item.weight) - t;
+        for (CatalogStore.ScannedItem item : byWeight) {
+            double diff = Search.weightDiff(query, item.weight);
             String sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
             Button result = accentButton(catalogLabel(item) + "   (" + sign + formatNumber(Math.abs(diff)) + ")");
             result.setOnClickListener(v -> showScannedProduct(item));
             results.addView(result);
         }
+        for (CatalogStore.ScannedItem item : byName) {
+            Button result = accentButton(catalogLabel(item));
+            result.setOnClickListener(v -> showScannedProduct(item));
+            results.addView(result);
+        }
+    }
+
+    /** Campo BUSCAR que oculta los productos de [list] que no coinciden. */
+    private EditText addListFilter(LinearLayout content, LinearLayout list) {
+        EditText field = textField("");
+        field.setHint("BUSCAR POR NOMBRE O CÓDIGO");
+        content.addView(field);
+        TextView none = body("Ningún producto coincide.");
+        none.setTextColor(Color.rgb(107, 74, 51));
+        none.setVisibility(View.GONE);
+        content.addView(none);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String query = s.toString();
+                int shown = 0;
+                for (int i = 0; i < list.getChildCount(); i++) {
+                    View child = list.getChildAt(i);
+                    Object text = child.getTag(R.id.search_text);
+                    boolean match = Search.matchesText(query, text == null ? "" : text.toString());
+                    child.setVisibility(match ? View.VISIBLE : View.GONE);
+                    if (match) shown++;
+                }
+                none.setVisibility(shown == 0 && list.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+            }
+        });
+        return field;
     }
 
     private List<CatalogStore.ScannedItem> sortedByWeight(List<CatalogStore.ScannedItem> items) {
@@ -1293,7 +1495,7 @@ public final class MainActivity extends Activity {
             String subtitle = weightValue.isEmpty()
                     ? upper(item.name)
                     : upper(item.name) + " · " + weightValue + " KG";
-            showPrintDialog(item.payload, item.payload, kind, false, subtitle);
+            showPrintDialog(item.name, item.payload, item.payload, kind, false, subtitle, null);
         });
         content.addView(direct);
 
@@ -1330,29 +1532,67 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------ impresión directa
 
-    /** Ventana con D1, D2 y D1 & 2. Solo las densidades probadas con el lector. */
-    private void showPrintDialog(String payload, String displayCode, BarcodeKind kind,
-                                 boolean t12, String subtitle) {
+    /**
+     * Ventana con la vista previa real de la etiqueta (largo y centrado con la impresora,
+     * el rollo y la receta actuales) y los botones D1, D2 y D1 & 2. Si [repeatDensities]
+     * no es null, añade un botón REPETIR con esas densidades.
+     */
+    private void showPrintDialog(String name, String payload, String displayCode, BarcodeKind kind,
+                                 boolean t12, String subtitle, int[] repeatDensities) {
         final DirectLabels.Spec spec;
+        final Bitmap preview;
+        final String recipe;
         try {
             spec = DirectLabels.forBarcode(payload, displayCode, kind, t12);
             directPrinter.check(spec);
+            preview = directPrinter.preview(spec, Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128));
+            recipe = directPrinter.previewText(spec);
         } catch (Exception error) {
             showAlert("No se puede imprimir directo", message(error));
             return;
         }
+        final PrintLog.Request base = new PrintLog.Request(name == null ? "" : name, payload,
+                displayCode, kind, t12, new int[]{1});
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(6), dp(20), dp(4));
 
-        TextView info = body(subtitle + " · ELIGE LA DENSIDAD");
+        TextView info = body(subtitle);
         info.setTextSize(13f);
+        info.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(info);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(row, matchWrap());
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(preview);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setContentDescription("VISTA PREVIA DE LA ETIQUETA");
+        LinearLayout.LayoutParams imageParams = matchWrap();
+        imageParams.setMargins(0, dp(6), 0, dp(4));
+        box.addView(image, imageParams);
+
+        TextView recipeText = body(recipe + "\nASÍ SALDRÁ: LA ORILLA OSCURA ES EL BORDE DE LA ETIQUETA.");
+        recipeText.setTextSize(11f);
+        recipeText.setTextColor(Color.rgb(107, 74, 51));
+        box.addView(recipeText);
+        if (!PrinterStatusStore.hasData(this)) {
+            TextView warn = body("SIN DATOS DE LA IMPRESORA: LA VISTA PREVIA SUPONE "
+                    + PrintSettings.printer(this).getDisplayName().toUpperCase(Locale.ROOT)
+                    + " Y ETIQUETA DE " + PrintSettings.effectiveLabelMm(this) + " MM.");
+            warn.setTextSize(11f);
+            warn.setTextColor(Color.rgb(196, 80, 26));
+            box.addView(warn);
+        }
+        if (PrinterStatusStore.rollIsLow(this)) {
+            int left = PrinterStatusStore.remaining(this);
+            TextView warn = body(left == 0 ? "⚠ EL ROLLO ESTÁ TERMINADO SEGÚN EL CHIP."
+                    : "⚠ QUEDAN " + left + " ETIQUETAS EN EL ROLLO.");
+            warn.setTextSize(12f);
+            warn.setTypeface(Typeface.DEFAULT_BOLD);
+            warn.setTextColor(Color.rgb(196, 80, 26));
+            box.addView(warn);
+        }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("IMPRIMIR")
@@ -1361,20 +1601,32 @@ public final class MainActivity extends Activity {
                 .create();
         dialog.setCanceledOnTouchOutside(true);
 
-        // CODE 128: D1 (probada con el lector difícil). EAN/UPC: D2, porque con D1
-        // las barras pueden salir demasiado delgadas.
+        if (repeatDensities != null && repeatDensities.length > 0) {
+            Button again = densityButton("REPETIR", dialog, spec, repeatDensities, base,
+                    accentButton("REPETIR · " + new PrintLog.Request("", "", "", kind, t12, repeatDensities).densitiesText()));
+            again.setLayoutParams(matchWrap());
+            box.addView(again);
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(row, matchWrap());
+
         // Densidad sugerida: la de la receta (impresora × etiqueta × código).
         boolean recommendD2 = Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128) == 2;
-        row.addView(densityButton("D1", dialog, spec, new int[]{1},
-                recommendD2 ? primaryButton("D1") : accentButton("D1\nSUGERIDA")));
-        row.addView(densityButton("D2", dialog, spec, new int[]{2},
-                recommendD2 ? accentButton("D2\nSUGERIDA") : primaryButton("D2")));
-        row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, secondaryButton("D1 & 2")));
+        boolean quiet = repeatDensities != null;
+        row.addView(densityButton("D1", dialog, spec, new int[]{1}, base,
+                recommendD2 || quiet ? primaryButton(recommendD2 ? "D1" : "D1\nSUGERIDA")
+                        : accentButton("D1\nSUGERIDA")));
+        row.addView(densityButton("D2", dialog, spec, new int[]{2}, base,
+                !recommendD2 || quiet ? primaryButton(recommendD2 ? "D2\nSUGERIDA" : "D2")
+                        : accentButton("D2\nSUGERIDA")));
+        row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, base, secondaryButton("D1 & 2")));
         dialog.show();
     }
 
     private Button densityButton(String label, AlertDialog dialog, DirectLabels.Spec spec,
-                                 int[] densities, Button button) {
+                                 int[] densities, PrintLog.Request base, Button button) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         params.setMargins(dp(4), dp(6), dp(4), dp(9));
@@ -1384,14 +1636,16 @@ public final class MainActivity extends Activity {
         button.setTextSize(twoLines ? 13f : (label.length() > 2 ? 14f : 17f));
         button.setMaxLines(2);
         button.setPadding(dp(4), dp(10), dp(4), dp(10));
+        final PrintLog.Request request = new PrintLog.Request(base.name, base.payload, base.displayCode,
+                base.kind, base.t12, densities.clone());
         button.setOnClickListener(v -> {
             dialog.dismiss();
-            withBluetoothPermission(() -> startDirectPrint(spec, densities));
+            withBluetoothPermission(() -> startDirectPrint(spec, densities, request));
         });
         return button;
     }
 
-    private void startDirectPrint(DirectLabels.Spec spec, int[] densities) {
+    private void startDirectPrint(DirectLabels.Spec spec, int[] densities, PrintLog.Request request) {
         if (directPrinter.isBusy()) {
             toast("Ya hay una impresión en curso.");
             return;
@@ -1412,17 +1666,24 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onDone(int printed, int total) {
+                if (isFinishing() || isDestroyed()) return;
                 progress.dismiss();
                 toast(printed == 1 ? "Listo: 1 etiqueta impresa." : "Listo: " + printed + " etiquetas impresas.");
+                if (currentBackAction == null) showHome();
+                if (PrinterStatusStore.rollIsLow(MainActivity.this)) {
+                    int left = PrinterStatusStore.remaining(MainActivity.this);
+                    toast(left == 0 ? "Rollo terminado." : "Quedan " + left + " etiquetas en el rollo.");
+                }
             }
 
             @Override
             public void onError(String message, int printed, int total) {
+                if (isFinishing() || isDestroyed()) return;
                 progress.dismiss();
                 showAlert("No se pudo imprimir",
                         "Se imprimieron " + printed + " de " + total + ". " + message);
             }
-        });
+        }, request);
     }
 
     private void withBluetoothPermission(Runnable action) {
@@ -1487,6 +1748,8 @@ public final class MainActivity extends Activity {
     }
 
     private void requestNiimbotAutomation(Bitmap bitmap, Button button, String automaticName) {
+        // La app NIIMBOT necesita la impresora: se suelta la conexión que Cornucopia mantiene.
+        PrinterLink.release();
         if (getPackageManager().getLaunchIntentForPackage(NiimbotAutomationService.NIIMBOT_PACKAGE) == null) {
             showAlert("NIIMBOT no está instalada", "Instala o habilita la aplicación oficial NIIMBOT para continuar.");
             return;

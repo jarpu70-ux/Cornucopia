@@ -2,8 +2,6 @@ package mx.jorge.cornucopia
 
 import android.content.Context
 import com.muse.niimbot.NiimbotException
-import com.muse.niimbot.NiimbotPrinter
-import com.muse.niimbot.NiimbotPrinterConnector
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -20,16 +18,10 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
     }
 
     suspend fun printAll(jobs: List<LabelParams>, listener: Listener) {
-        var printer: NiimbotPrinter? = null
-        try {
-            listener.onStatus("Conectando con la impresora NIIMBOT…")
-            val transport = NiimbotPrinterConnector(context.applicationContext).connect(scope)
-            listener.onLog("Transporte: ${transport.name}")
-            val active = NiimbotPrinter(transport, scope) { line ->
-                if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) listener.onLog(line)
-            }
-            printer = active
-            val info = active.connect()
+        listener.onStatus("Conectando con la impresora NIIMBOT…")
+        PrinterLink.use(context, { line ->
+            if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) listener.onLog(line)
+        }) { active, info, reconnected ->
             val profile = PrinterProfile.fromModelId(info.modelId)
                 ?: throw NiimbotException(
                     "La impresora conectada es ${info.modelName}; se requiere una NIIMBOT D110_M o D11_H."
@@ -38,9 +30,10 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
             val detected = PrinterStatusStore.refresh(context, active, profile, info.battery)
             val labelMm = PrintSettings.effectiveLabelMm(context)
             listener.onStatus(
-                "Conectada: ${profile.displayName} · etiqueta $labelMm mm" +
+                (if (reconnected) "Conectada: " else "Conexión abierta: ") +
+                    "${profile.displayName} · etiqueta $labelMm mm" +
                     (if (detected != null) " (detectada)" else "") +
-                    " · batería ${info.battery} · firmware ${info.softVersion}"
+                    " · batería ${info.battery}"
             )
 
             jobs.forEachIndexed { index, original ->
@@ -60,30 +53,21 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
             }
             // Etiquetas restantes después de imprimir.
             PrinterStatusStore.refresh(context, active, profile, info.battery)
-        } finally {
-            printer?.disconnect()
         }
     }
 
-    /** Solo conecta, lee batería y rollo, y desconecta (botón ACTUALIZAR). */
+    /** Lee batería y rollo (botón ACTUALIZAR). Reutiliza la conexión si está abierta. */
     suspend fun readStatus(listener: Listener) {
-        var printer: NiimbotPrinter? = null
-        try {
-            listener.onStatus("Conectando con la impresora NIIMBOT…")
-            val transport = NiimbotPrinterConnector(context.applicationContext).connect(scope)
-            val active = NiimbotPrinter(transport, scope) { line ->
-                if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) listener.onLog(line)
-            }
-            printer = active
-            val info = active.connect()
+        listener.onStatus("Conectando con la impresora NIIMBOT…")
+        PrinterLink.use(context, { line ->
+            if (!line.startsWith("TX  ") && !line.startsWith("RX  ")) listener.onLog(line)
+        }) { active, info, _ ->
             val profile = PrinterProfile.fromModelId(info.modelId)
                 ?: throw NiimbotException(
                     "La impresora conectada es ${info.modelName}; se requiere una NIIMBOT D110_M o D11_H."
                 )
             PrintSettings.setPrinter(context, profile)
             PrinterStatusStore.refresh(context, active, profile, info.battery)
-        } finally {
-            printer?.disconnect()
         }
     }
 
