@@ -593,10 +593,9 @@ public final class MainActivity extends Activity {
             try {
                 String full = FormulaEngine.calculateT1(code.getText().toString().trim(),
                         price.getText().toString().trim(), weight.getText().toString().trim());
-                verifier.setText("DÍGITO VERIFICADOR: " + full.charAt(full.length() - 1)
-                        + "   ·   " + full);
+                verifier.setText("DÍGITO VERIFICADOR: " + full.charAt(full.length() - 1));
             } catch (Exception incomplete) {
-                verifier.setText("DÍGITO VERIFICADOR: —  (COMPLETA 7, 6 Y 5 CIFRAS)");
+                verifier.setText("DÍGITO VERIFICADOR: —");
             }
         };
         TextWatcher watcher = new TextWatcher() {
