@@ -466,6 +466,33 @@ public final class MainActivity extends Activity {
         content.addView(price);
         content.addView(weight);
 
+        // Dígito verificador: solo lectura, se calcula mientras escribes.
+        EditText verifier = textField("");
+        verifier.setEnabled(false);
+        verifier.setFocusable(false);
+        verifier.setTextColor(Color.rgb(42, 26, 15));
+        verifier.setBackgroundColor(Color.rgb(243, 234, 217));
+        content.addView(verifier);
+        Runnable updateVerifier = () -> {
+            try {
+                String full = FormulaEngine.calculateT1(code.getText().toString().trim(),
+                        price.getText().toString().trim(), weight.getText().toString().trim());
+                verifier.setText("DÍGITO VERIFICADOR: " + full.charAt(full.length() - 1)
+                        + "   ·   " + full);
+            } catch (Exception incomplete) {
+                verifier.setText("DÍGITO VERIFICADOR: —  (COMPLETA 7, 6 Y 5 CIFRAS)");
+            }
+        };
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { updateVerifier.run(); }
+        };
+        code.addTextChangedListener(watcher);
+        price.addTextChangedListener(watcher);
+        weight.addTextChangedListener(watcher);
+        updateVerifier.run();
+
         Button reset = secondaryButton("Restablecer valores originales");
         reset.setOnClickListener(v -> {
             CatalogStore.T1Item original = isNew ? null : catalog.getOriginalT1(product.id);
