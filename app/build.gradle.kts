@@ -12,8 +12,8 @@ android {
         applicationId = "mx.jorge.cornucopia"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.10"
+        versionCode = 16
+        versionName = "1.11"
     }
 
     signingConfigs {

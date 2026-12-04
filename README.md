@@ -1,8 +1,16 @@
-# Cornucopia 1.10
+# Cornucopia 1.11
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.11
+
+- **Respaldo del catálogo** (botón en la pantalla principal): T1, T1.2, T2, Catálogo y Papelera en un archivo JSON con número de formato.
+  - **Automático**: una copia al día en Descargas/Cornucopia cuando el catálogo cambia (sobrevive a desinstalar la app).
+  - **Guardar respaldo en…**: elige dónde (Drive, Descargas, etc.).
+  - **Importar respaldo**: COMBINAR (agrega lo que falte, sin duplicar códigos) o REEMPLAZAR. Antes de importar guarda una copia de lo actual.
+  - Compatibilidad: `formato` + migraciones; los campos que falten se completan y los desconocidos se ignoran.
 
 ## Cambios de la 1.10
 

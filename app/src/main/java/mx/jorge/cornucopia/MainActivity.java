@@ -157,10 +157,113 @@ public final class MainActivity extends Activity {
         restore.setOnClickListener(v -> confirmRestore());
         content.addView(restore);
 
+        Button backup = secondaryButton("Respaldo del catálogo");
+        backup.setOnClickListener(v -> showBackup());
+        content.addView(backup);
+
         Button calibration = secondaryButton("Calibración de impresora");
         calibration.setOnClickListener(v -> startActivity(new Intent(this, CalibracionActivity.class)));
         content.addView(calibration);
         setScreen(content);
+    }
+
+    // ------------------------------------------------------------ respaldo del catálogo
+
+    private static final int REQUEST_EXPORT = 51;
+    private static final int REQUEST_IMPORT = 52;
+
+    private void showBackup() {
+        currentBackAction = this::showHome;
+        LinearLayout content = screen("Respaldo");
+        content.addView(body("Todo el catálogo (T1, T1.2, T2, Catálogo y Papelera) se guarda en un archivo. "
+                + "Úsalo para no perder tus productos si desinstalas la app o cambias de teléfono."));
+
+        TextView auto = body(CatalogBackup.lastAutoBackupText(this));
+        auto.setTextSize(12f);
+        auto.setTypeface(Typeface.DEFAULT_BOLD);
+        auto.setTextColor(Color.rgb(107, 74, 51));
+        content.addView(auto);
+        content.addView(body("La app guarda sola una copia al día en Descargas/Cornucopia cuando el catálogo cambia."));
+
+        Button save = primaryButton("Guardar respaldo en…");
+        save.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, CatalogBackup.suggestedFileName());
+            startActivityForResult(intent, REQUEST_EXPORT);
+        });
+        content.addView(save);
+
+        Button load = accentButton("Importar respaldo");
+        load.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQUEST_IMPORT);
+        });
+        content.addView(load);
+
+        Button home = secondaryButton("Inicio");
+        home.setOnClickListener(v -> showHome());
+        content.addView(home);
+        setScreen(content);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri uri = data.getData();
+        if (requestCode == REQUEST_EXPORT) {
+            try {
+                CatalogBackup.writeTo(this, uri);
+                toast("Respaldo guardado.");
+            } catch (Exception error) {
+                showAlert("No se pudo guardar el respaldo", message(error));
+            }
+        } else if (requestCode == REQUEST_IMPORT) {
+            final CatalogBackup.Parsed parsed;
+            try {
+                parsed = CatalogBackup.read(this, uri);
+            } catch (Exception error) {
+                showAlert("No se pudo leer el respaldo", message(error));
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("IMPORTAR RESPALDO")
+                    .setMessage(upper(parsed.summary()) + "\n\nCOMBINAR agrega solo lo que te falte. "
+                            + "REEMPLAZAR deja el catálogo igual al respaldo. "
+                            + "Antes de cambiar nada se guarda una copia de lo actual en Descargas/Cornucopia.")
+                    .setPositiveButton("COMBINAR", (d, w) -> finishImport(parsed, false))
+                    .setNeutralButton("REEMPLAZAR", (d, w) -> new AlertDialog.Builder(this)
+                            .setTitle("¿REEMPLAZAR TODO?")
+                            .setMessage("El catálogo actual quedará igual al respaldo.")
+                            .setPositiveButton("REEMPLAZAR", (d2, w2) -> finishImport(parsed, true))
+                            .setNegativeButton("CANCELAR", null)
+                            .show())
+                    .setNegativeButton("CANCELAR", null)
+                    .show();
+        }
+    }
+
+    private void finishImport(CatalogBackup.Parsed parsed, boolean replace) {
+        try {
+            int changed = CatalogBackup.importBackup(this, parsed, replace);
+            CatalogBackup.autoBackup(this);
+            showHome();
+            showAlert("Respaldo importado", replace
+                    ? "El catálogo quedó igual al respaldo."
+                    : (changed == 0 ? "No había productos nuevos: ya tenías todo." : "Se agregaron " + changed + " productos."));
+        } catch (Exception error) {
+            showAlert("No se pudo importar", message(error));
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CatalogBackup.autoBackup(this);
     }
 
     private void showT1Products(List<CatalogStore.T1Item> products) {
