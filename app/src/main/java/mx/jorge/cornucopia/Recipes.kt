@@ -102,8 +102,28 @@ object Recipes {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
 
-/** Detecta el largo de la etiqueta con el chip RFID del rollo. */
+/**
+ * Detecta el largo de la etiqueta con el chip RFID del rollo, en este orden:
+ * 1. Rollos que el usuario enseñó (botones "ESTE ROLLO ES DE …" en la pantalla principal).
+ * 2. Códigos de chip ya conocidos.
+ * 3. Tamaño escrito en el código (p. ej. "14*50").
+ * 4. Conteo de etiquetas conocido.
+ */
 object RollDetector {
+    private const val LEARNED_PREFS = "cornucopia_rolls"
+
+    /** Guarda que el rollo con este código de chip mide [mm]. */
+    @JvmStatic
+    fun learn(context: Context, barcode: String, mm: Int) {
+        if (barcode.isBlank()) return
+        context.applicationContext.getSharedPreferences(LEARNED_PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(barcode.trim(), mm).apply()
+    }
+
+    private fun learned(context: Context, barcode: String): Int? =
+        context.applicationContext.getSharedPreferences(LEARNED_PREFS, Context.MODE_PRIVATE)
+            .getInt(barcode.trim(), 0).takeIf { it > 0 }
+
     private val SIZE = Regex("""(\d{2})\s*[*xX×]\s*(\d{2,3})""")
 
     /** Códigos de rollo (chip) ya identificados → largo en mm. */
@@ -113,8 +133,9 @@ object RollDetector {
     )
 
     /** Largo en mm, o null si el rollo no se reconoce. */
-    fun labelLengthMm(rfid: RfidInfo?): Int? {
+    fun labelLengthMm(context: Context, rfid: RfidInfo?): Int? {
         if (rfid == null) return null
+        learned(context, rfid.barcode)?.let { return it }
         KNOWN_BARCODES[rfid.barcode.trim()]?.let { return it }
         SIZE.find(rfid.barcode)?.let { m ->
             val len = m.groupValues[2].toIntOrNull()

@@ -728,6 +728,35 @@ public final class MainActivity extends Activity {
             card.addView(bar, barParams);
         }
 
+        // Enseñar el tamaño del rollo: inline si no se reconoció; si sí, opción para corregir.
+        if (PrinterStatusStore.canTeachRoll(this)) {
+            if (!PrinterStatusStore.rollRecognized(this)) {
+                TextView ask = body("¿De qué tamaño es este rollo? La app lo recordará.");
+                ask.setTextSize(12f);
+                ask.setTypeface(Typeface.DEFAULT_BOLD);
+                ask.setTextColor(Color.rgb(196, 80, 26));
+                ask.setPadding(0, dp(8), 0, 0);
+                card.addView(ask);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.addView(teachButton(40), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(teachButton(50), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(row, matchWrap());
+            } else {
+                Button fix = secondaryButton("¿Tamaño equivocado?");
+                fix.setTextSize(11f);
+                fix.setOnClickListener(v -> new AlertDialog.Builder(this)
+                        .setTitle("TAMAÑO DE ESTE ROLLO")
+                        .setItems(new String[]{"40 MM (12×40)", "50 MM (14×50)"}, (d, which) -> {
+                            PrinterStatusStore.teachRoll(this, which == 0 ? 40 : 50);
+                            showHome();
+                        })
+                        .setNegativeButton("CANCELAR", null)
+                        .show());
+                card.addView(fix);
+            }
+        }
+
         Button refresh = secondaryButton("Actualizar impresora");
         refresh.setTextSize(13f);
         refresh.setOnClickListener(v -> withBluetoothPermission(() -> {
@@ -739,6 +768,17 @@ public final class MainActivity extends Activity {
             });
         }));
         card.addView(refresh);
+    }
+
+    private Button teachButton(int mm) {
+        Button button = accentButton("Es de " + mm + " mm");
+        button.setTextSize(13f);
+        button.setOnClickListener(v -> {
+            PrinterStatusStore.teachRoll(this, mm);
+            toast("Rollo guardado: " + mm + " mm.");
+            showHome();
+        });
+        return button;
     }
 
     private void showScannedCatalog() {

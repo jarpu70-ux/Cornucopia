@@ -1,8 +1,13 @@
-# Cornucopia 1.9
+# Cornucopia 1.10
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.10
+
+- **La app aprende tus rollos**: si el chip no se reconoce, la tarjeta de la pantalla principal pregunta "¿De qué tamaño es este rollo?" (40 / 50 mm) y recuerda ese código de chip. Con **¿TAMAÑO EQUIVOCADO?** se corrige uno ya reconocido. Lo aprendido tiene prioridad sobre la detección automática.
+- Un rollo no reconocido usa 50 mm (no hereda el largo del rollo anterior).
 
 ## Cambios de la 1.9
 

@@ -27,7 +27,7 @@ object PrinterStatusStore {
      */
     suspend fun refresh(context: Context, printer: NiimbotPrinter, profile: PrinterProfile, battery: Int): Int? {
         val rfid = runCatching { printer.readRfid() }.getOrNull()
-        val detected = RollDetector.labelLengthMm(rfid)
+        val detected = RollDetector.labelLengthMm(context, rfid)
         // Rollo no reconocido: se olvida la detección anterior y se usa 50 mm (el rollo
         // habitual), para no recortar un 14×50 con el largo de un 12×40 anterior.
         PrintSettings.setDetectedLabelMm(context, detected)
@@ -41,8 +41,13 @@ object PrinterStatusStore {
             edit.remove("total").remove("used")
         }
         // Lo que trae el chip, para reconocer rollos nuevos.
-        if (rfid != null) edit.putString("chip", "${rfid.barcode} · ${rfid.totalLabels} · tipo ${rfid.type}")
-        else edit.putString("chip", "sin chip")
+        if (rfid != null) {
+            edit.putString("chip", "${rfid.barcode} · ${rfid.totalLabels} · tipo ${rfid.type}")
+            edit.putString("barcode", rfid.barcode)
+        } else {
+            edit.putString("chip", "sin chip")
+            edit.remove("barcode")
+        }
         if (detected != null) edit.putInt("detected", detected) else edit.remove("detected")
         edit.apply()
         return detected
@@ -50,6 +55,23 @@ object PrinterStatusStore {
 
     @JvmStatic
     fun hasData(context: Context): Boolean = prefs(context).contains("time")
+
+    /** true si el último rollo leído tiene chip (se puede enseñar su tamaño). */
+    @JvmStatic
+    fun canTeachRoll(context: Context): Boolean = !prefs(context).getString("barcode", null).isNullOrBlank()
+
+    /** true si el último rollo leído se reconoció. */
+    @JvmStatic
+    fun rollRecognized(context: Context): Boolean = prefs(context).contains("detected")
+
+    /** Enseña el tamaño del rollo puesto: lo recuerda por su código de chip y lo usa ya. */
+    @JvmStatic
+    fun teachRoll(context: Context, mm: Int) {
+        val barcode = prefs(context).getString("barcode", null) ?: return
+        RollDetector.learn(context, barcode, mm)
+        prefs(context).edit().putInt("detected", mm).apply()
+        PrintSettings.setDetectedLabelMm(context, mm)
+    }
 
     /** Texto para la pantalla principal (en mayúsculas). */
     @JvmStatic
