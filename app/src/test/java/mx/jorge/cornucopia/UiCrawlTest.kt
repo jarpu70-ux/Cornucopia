@@ -93,15 +93,35 @@ class UiCrawlTest {
 
     private fun label(option: String) = option.substringAfterLast(':').replace('\n', ' ').trim()
 
+    /** Datos para que ninguna pantalla quede vacía: catálogo, historial, rollo casi terminado. */
+    private fun seed() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = CatalogStore(ctx)
+        store.saveScanned(CatalogStore.ScannedItem("s1", "NUEZ PECANA", "7501055363056", "EAN13", "500"))
+        store.saveScanned(CatalogStore.ScannedItem("s2", "ALMENDRA", "96385074", "EAN8", "250"))
+        store.saveScanned(CatalogStore.ScannedItem("s3", "CAJA", "ABC-1234", "CODE128", ""))
+        store.saveScanned(CatalogStore.ScannedItem("s4", "RARO", "XYZ", "QR", "1"))
+        val req = PrintLog.Request("PYMAM", "2503538003200010259", "2503538003200010259", BarcodeKind.CODE128, false, intArrayOf(1))
+        PrintLog.setLastRequest(ctx, req)
+        PrintLog.recordFailed(ctx, req, "PRUEBA DE ERROR")
+        PrintLog.recordFailed(ctx, null, "SIN SOLICITUD")
+        ctx.getSharedPreferences("cornucopia_printer_status", android.content.Context.MODE_PRIVATE).edit()
+            .putString("printer", "NIIMBOT D11_H").putInt("battery", 3).putLong("time", 1_700_000_000_000)
+            .putInt("total", 150).putInt("used", 140).putString("barcode", "ZZZ").putString("chip", "ZZZ · 150 · tipo 1")
+            .commit()
+        store.moveT2ToTrash("t2-6")
+    }
+
     @Test
     fun everyButtonOnEveryScreen() {
+        seed()
         val visited = HashSet<String>()
         val problems = ArrayList<String>()
         val log = ArrayList<String>()
         var paths = 0
         val queue = ArrayDeque<List<String>>()
         queue.add(emptyList())
-        while (queue.isNotEmpty() && paths < 400) {
+        while (queue.isNotEmpty() && paths < 900) {
             val path = queue.removeFirst()
             paths++
             ShadowDialog.reset()
@@ -120,7 +140,7 @@ class UiCrawlTest {
             val signature = if (dialog != null && dialog.isShowing)
                 "DLG:" + ((dialog as? AlertDialog)?.let { shadowOf(it).title } ?: "") + screenText(dialog.window!!.decorView)
             else screenText(activity.window.decorView)
-            if (visited.add(signature.take(400)) && path.size < 4) {
+            if (visited.add(signature.take(400)) && path.size < 6) {
                 val title = signature.substringBefore('|').take(40)
                 log.add("- ${if (path.isEmpty()) "INICIO" else path.joinToString(" → ") { label(it) }} ⇒ $title")
                 for (opt in options(activity)) {
@@ -134,7 +154,7 @@ class UiCrawlTest {
             controller.pause().stop().destroy()
         }
         QaReport.section("Recorrido de botones (${paths} caminos, ${visited.size} pantallas/ventanas distintas)",
-            log.take(150) + listOf("", "### Fallas") + (if (problems.isEmpty()) listOf("- Ninguna.") else problems))
+            log.take(400) + listOf("", "### Fallas") + (if (problems.isEmpty()) listOf("- Ninguna.") else problems))
         assertTrue("Fallas en la interfaz:\n" + problems.joinToString("\n"), problems.isEmpty())
     }
 }
