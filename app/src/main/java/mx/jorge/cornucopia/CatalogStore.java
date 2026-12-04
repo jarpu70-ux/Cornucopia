@@ -31,51 +31,58 @@ public final class CatalogStore {
 
     public List<T1Item> getT1() {
         List<T1Item> result = new ArrayList<>();
-        try {
-            JSONArray array = new JSONArray(prefs.getString(KEY_T1, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                result.add(new T1Item(item.getString("id"), item.getString("name"),
-                        item.getString("code"), item.getString("price"), item.getString("weight")));
-            }
-        } catch (Exception error) {
-            resetDefaults();
-            return getT1();
+        // Tolerante: un producto dañado se salta; nunca se borra la lista entera.
+        for (JSONObject item : readArray(KEY_T1)) {
+            result.add(new T1Item(idOf(item, "t1"), item.optString("name", ""),
+                    item.optString("code", ""), item.optString("price", ""), item.optString("weight", "")));
         }
         return result;
     }
 
     public List<T2Item> getT2() {
         List<T2Item> result = new ArrayList<>();
-        try {
-            JSONArray array = new JSONArray(prefs.getString(KEY_T2, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                result.add(new T2Item(item.getString("id"), item.getString("name"),
-                        item.getString("quantity"), item.getString("unitPrice"), item.getString("productCode")));
-            }
-        } catch (Exception error) {
-            resetDefaults();
-            return getT2();
+        for (JSONObject item : readArray(KEY_T2)) {
+            result.add(new T2Item(idOf(item, "t2"), item.optString("name", ""),
+                    item.optString("quantity", ""), item.optString("unitPrice", ""),
+                    item.optString("productCode", "")));
         }
         return result;
     }
 
     public List<T12Item> getT12() {
         List<T12Item> result = new ArrayList<>();
-        try {
-            JSONArray array = new JSONArray(prefs.getString(KEY_T12, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                result.add(new T12Item(item.getString("id"), item.getString("name"),
-                        item.getString("first"), item.getString("second"), item.getString("third"),
-                        item.getString("measure"), item.getString("suffix")));
-            }
-        } catch (Exception error) {
-            writeT12(defaultT12Items());
-            return getT12();
+        for (JSONObject item : readArray(KEY_T12)) {
+            result.add(new T12Item(idOf(item, "t12"), item.optString("name", ""),
+                    item.optString("first", ""), item.optString("second", ""), item.optString("third", ""),
+                    item.optString("measure", ""), item.optString("suffix", "")));
         }
         return result;
+    }
+
+    /**
+     * Lee una lista guardada. Si el texto completo está dañado (no es JSON), se guarda una
+     * copia en "&lt;clave&gt;_danado" antes de seguir con la lista vacía, para no perder nada.
+     */
+    private List<JSONObject> readArray(String key) {
+        List<JSONObject> out = new ArrayList<>();
+        String raw = prefs.getString(key, "[]");
+        JSONArray array;
+        try {
+            array = new JSONArray(raw == null ? "[]" : raw);
+        } catch (Exception error) {
+            prefs.edit().putString(key + "_danado", raw).apply();
+            return out;
+        }
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item != null) out.add(item);
+        }
+        return out;
+    }
+
+    private String idOf(JSONObject item, String prefix) {
+        String id = item.optString("id", "");
+        return id.isEmpty() ? prefix + "-" + Integer.toHexString(item.toString().hashCode()) : id;
     }
 
     public void saveT1(T1Item value) {
@@ -122,16 +129,11 @@ public final class CatalogStore {
 
     public List<ScannedItem> getScanned() {
         List<ScannedItem> result = new ArrayList<>();
-        try {
-            JSONArray array = new JSONArray(prefs.getString(KEY_SCANNED, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                result.add(new ScannedItem(item.getString("id"), item.getString("name"),
-                        item.getString("payload"), item.getString("kind"),
-                        item.optString("weight", "")));
-            }
-        } catch (Exception error) {
-            prefs.edit().putString(KEY_SCANNED, "[]").apply();
+        for (JSONObject item : readArray(KEY_SCANNED)) {
+            String payload = item.optString("payload", "");
+            if (payload.isEmpty()) continue;
+            result.add(new ScannedItem(idOf(item, "scan"), item.optString("name", ""),
+                    payload, item.optString("kind", "CODE128"), item.optString("weight", "")));
         }
         return result;
     }
@@ -169,16 +171,13 @@ public final class CatalogStore {
 
     public List<TrashItem> getTrash() {
         List<TrashItem> result = new ArrayList<>();
-        try {
-            JSONArray array = new JSONArray(prefs.getString(KEY_TRASH, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                result.add(new TrashItem(item.getString("trashId"), item.getString("section"),
-                        item.getString("productId"), item.getString("name"),
-                        item.getJSONObject("data")));
-            }
-        } catch (Exception error) {
-            prefs.edit().putString(KEY_TRASH, "[]").apply();
+        for (JSONObject item : readArray(KEY_TRASH)) {
+            String trashId = item.optString("trashId", "");
+            String section = item.optString("section", "");
+            if (trashId.isEmpty() || section.isEmpty()) continue;
+            JSONObject data = item.optJSONObject("data");
+            result.add(new TrashItem(trashId, section, item.optString("productId", ""),
+                    item.optString("name", ""), data == null ? new JSONObject() : data));
         }
         return result;
     }

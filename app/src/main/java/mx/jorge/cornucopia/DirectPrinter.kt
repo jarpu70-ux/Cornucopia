@@ -81,7 +81,8 @@ class DirectPrinter(context: Context) {
                 PrintSession(appContext, scope).printAll(labels, object : PrintSession.Listener {
                     override fun onStatus(message: String) = callback.onStatus(message.uppercase())
                     override fun onPrinted(params: LabelParams) {
-                        saveLog(params)
+                        // La imagen ×4 para la galería es pesada: fuera del hilo de la pantalla.
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) { saveLog(params) }
                         PrintLog.recordPrinted(appContext, request, params)
                         printed++
                     }
@@ -168,7 +169,7 @@ class DirectPrinter(context: Context) {
      * receta (impresora × largo de etiqueta × código); al conectar se vuelven a calcular
      * con la impresora y el rollo detectados.
      */
-    private fun params(spec: DirectLabels.Spec, id: Int, density: Int): LabelParams {
+    internal fun params(spec: DirectLabels.Spec, id: Int, density: Int): LabelParams {
         val base = LabelParams(
             id = id,
             payload = spec.text,

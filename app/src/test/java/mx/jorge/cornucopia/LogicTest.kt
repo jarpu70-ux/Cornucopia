@@ -1,0 +1,192 @@
+package mx.jorge.cornucopia
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.muse.niimbot.RfidInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.random.Random
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LogicTest {
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val rnd = Random(20261204)
+
+    private fun digits(n: Int) = (1..n).map { '0' + rnd.nextInt(10) }.joinToString("")
+
+    private fun expectError(block: () -> Unit) {
+        try { block(); fail("se esperaba un error") } catch (_: IllegalArgumentException) {}
+    }
+
+    // ---------------------------------------------------------------- fórmulas
+
+    @Test
+    fun t1_checkDigit_matchesIndependentOracle() {
+        repeat(5000) {
+            val code = digits(7); val price = digits(6); val weight = digits(5)
+            val base = code + price + weight
+            var sum = 0
+            base.forEachIndexed { i, c -> sum += (c - '0') * (if (i % 2 == 0) 3 else 1) }
+            val expected = base + ((10 - sum % 10) % 10)
+            assertEquals(expected, FormulaEngine.calculateT1(code, price, weight))
+        }
+        assertEquals("2503538003200010259".length, FormulaEngine.calculateT1("2503538", "003200", "01025").length)
+    }
+
+    @Test
+    fun t1_rejectsBadInput() {
+        expectError { FormulaEngine.calculateT1("250353", "003200", "01025") }
+        expectError { FormulaEngine.calculateT1("25035A8", "003200", "01025") }
+        expectError { FormulaEngine.calculateT1("2503538", "3200", "01025") }
+        expectError { FormulaEngine.calculateT1("2503538", "003200", "1025") }
+        expectError { FormulaEngine.calculateT1(null, "003200", "01025") }
+        expectError { FormulaEngine.calculateT1("2503538", "003200", "0102 ") }
+        expectError { FormulaEngine.calculateT1("２５０３５３８", "003200", "01025") } // dígitos de ancho completo
+    }
+
+    @Test
+    fun t12_payloadAndSuffix() {
+        val r = FormulaEngine.calculateT12("2503538", "00300", "0", "00322", "P")
+        assertEquals(19, r.barcodePayload.length)
+        assertEquals(r.barcodePayload + "P", r.finalCode)
+        expectError { FormulaEngine.calculateT12("2503538", "00300", "0", "00322", "PP") }
+        expectError { FormulaEngine.calculateT12("2503538", "00300", "0", "00322", "-") }
+        expectError { FormulaEngine.calculateT12("2503538", "00300", "0", "00322", null) }
+        // El patrón T1.2 decodifica a los mismos dígitos.
+        val enc = Code128Codec.encodeT12Digits(r.barcodePayload)
+        assertEquals(r.barcodePayload, Code128Codec.decodeAndValidate(enc.symbols))
+    }
+
+    @Test
+    fun t2_amountsAndLimits() {
+        assertEquals("02563", FormulaEngine.calculateT2("55", "0.466", "0201058").amountDigits) // 25.63
+        assertEquals("03040", FormulaEngine.calculateT2("32", "0.95", "0201088").amountDigits)
+        assertEquals("00000", FormulaEngine.calculateT2("0", "1", "0201088").amountDigits)
+        assertEquals(13, FormulaEngine.calculateT2("88", "1,02", "0201814").finalCode.length) // coma decimal
+        expectError { FormulaEngine.calculateT2("1000", "100", "0201088") }   // 100000.00 no cabe
+        expectError { FormulaEngine.calculateT2("-5", "1", "0201088") }
+        expectError { FormulaEngine.calculateT2("5", "", "0201088") }
+        expectError { FormulaEngine.calculateT2("5", "12345", "0201088") }   // 5 cifras de precio
+        expectError { FormulaEngine.calculateT2("1e3", "1", "0201088") }
+        // Redondeo HALF_UP en la frontera de medio centavo.
+        assertEquals("00001", FormulaEngine.calculateT2("1", "0.005", "0201088").amountDigits)
+    }
+
+    @Test
+    fun ean13_checkDigit() {
+        assertEquals("7501055363057", Ean13Codec.appendCheckDigit("750105536305"))
+        repeat(2000) {
+            val d = digits(12)
+            var s = 0
+            d.forEachIndexed { i, c -> s += (c - '0') * (if (i % 2 == 0) 1 else 3) }
+            assertEquals(d + ((10 - s % 10) % 10), Ean13Codec.appendCheckDigit(d))
+            Ean13Codec.validate(Ean13Codec.appendCheckDigit(d))
+        }
+        expectError { Ean13Codec.validate("7501055363058") }
+    }
+
+    // ---------------------------------------------------------------- CODE 128
+
+    /** Decodificador independiente: anchos → símbolos con la tabla oficial. */
+    private fun symbolsFromWidths(widths: List<Int>): List<Int> {
+        val out = ArrayList<Int>()
+        var i = 0
+        while (i < widths.size) {
+            val n = if (widths.size - i == 7) 7 else 6
+            val pattern = widths.subList(i, i + n).joinToString("")
+            val idx = Code128Codec.PATTERNS.indexOf(pattern)
+            assertTrue("patrón desconocido $pattern", idx >= 0)
+            out.add(idx); i += n
+        }
+        return out
+    }
+
+    @Test
+    fun code128_roundTrip_randomPayloads() {
+        val printable = (32..126).map { it.toChar() }
+        repeat(3000) { k ->
+            val payload = if (k % 2 == 0) digits(1 + rnd.nextInt(30))
+            else (1..(1 + rnd.nextInt(20))).map { printable[rnd.nextInt(printable.size)] }.joinToString("")
+            val spec = DirectLabels.forBarcode(payload, payload, BarcodeKind.CODE128, false)
+            assertEquals(0, spec.widths.size % 6 - 1) // 6 por símbolo + 7 del Stop = 6n+1
+            val symbols = symbolsFromWidths(spec.widths)
+            assertEquals(payload, Code128Codec.decodeAndValidate(symbols))
+            // Cada símbolo suma 11 módulos (Stop 13).
+            var i = 0
+            while (i < spec.widths.size) {
+                val n = if (spec.widths.size - i == 7) 7 else 6
+                assertEquals(if (n == 7) 13 else 11, spec.widths.subList(i, i + n).sum()); i += n
+            }
+        }
+    }
+
+    @Test
+    fun code128_rejectsNonPrintable() {
+        expectError { Code128Codec.encode("") }
+        expectError { Code128Codec.encode("ÑANDÚ") }
+        expectError { Code128Codec.encode("A\tB") }
+    }
+
+    // ---------------------------------------------------------------- búsqueda
+
+    @Test
+    fun search_textAndWeight() {
+        assertEquals("NUEZ PECANA", Search.normalize("  Nuéz   pecana "))
+        assertTrue(Search.matchesText("pecana nuez", "NUEZ PECANA 500"))
+        assertTrue(Search.matchesText("ñ", "PIÑA")) // ñ → n sin tilde… y la consulta igual
+        assertTrue(Search.matchesText("", "X"))
+        assertFalse(Search.matchesText("almendra", "NUEZ PECANA"))
+        assertTrue(Search.matchesText("7501", "COCA", "7501055363057"))
+        assertEquals(1.5, Search.parseNumber("1,5")!!, 1e-9)
+        assertEquals(0.5, Search.parseNumber(".5")!!, 1e-9)
+        assertEquals(5.0, Search.parseNumber("5.")!!, 1e-9)
+        assertNull(Search.parseNumber("1e3"))
+        assertNull(Search.parseNumber("NaN"))
+        assertNull(Search.parseNumber("Infinity"))
+        assertNull(Search.parseNumber("1.2.3"))
+        assertNull(Search.parseNumber("-5"))
+        assertNull(Search.parseNumber(null))
+        assertEquals(20.0, Search.weightDiff("100", "120")!!, 1e-9)
+        assertEquals(-20.0, Search.weightDiff("100", "80")!!, 1e-9)
+        assertNull(Search.weightDiff("100", "120.01"))
+        assertNull(Search.weightDiff("100", ""))
+        assertNull(Search.weightDiff("abc", "100"))
+    }
+
+    // ---------------------------------------------------------------- rollos
+
+    private fun rfid(code: String, total: Int) = RfidInfo("u", code, "s", total, 0, 1)
+
+    @Test
+    fun rollDetector_priorities() {
+        assertNull(RollDetector.labelLengthMm(ctx, null))
+        assertEquals(50, RollDetector.labelLengthMm(ctx, rfid("092323003", 150)))
+        assertEquals(40, RollDetector.labelLengthMm(ctx, rfid("01222281", 186)))
+        assertEquals(30, RollDetector.labelLengthMm(ctx, rfid("T15*30-210", 210)))
+        assertEquals(50, RollDetector.labelLengthMm(ctx, rfid("XYZ", 125)))
+        assertEquals(40, RollDetector.labelLengthMm(ctx, rfid("XYZ", 160)))
+        assertNull(RollDetector.labelLengthMm(ctx, rfid("XYZ", 999)))
+        // Lo aprendido gana sobre lo conocido.
+        RollDetector.learn(ctx, "092323003", 40)
+        assertEquals(40, RollDetector.labelLengthMm(ctx, rfid("092323003", 150)))
+        RollDetector.learn(ctx, "   ", 40) // vacío: se ignora
+        // Un tamaño absurdo en el código no se usa.
+        assertNull(RollDetector.labelLengthMm(ctx, rfid("12*999", 7)))
+    }
+
+    @Test
+    fun recipes_lengthScalesForShortEan() {
+        val base = DirectPrinter(ctx).params(DirectLabels.forBarcode("96385074", "96385074", BarcodeKind.EAN8, false), 1, 1)
+        val applied = Recipes.applyTo(ctx, base, PrinterProfile.D11_H, 50)
+        assertEquals(38.0 * 67 / 95, applied.barsLengthMm, 1e-6)
+        assertEquals(50.0, applied.labelMm, 1e-9)
+    }
+}

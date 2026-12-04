@@ -1,0 +1,140 @@
+package mx.jorge.cornucopia
+
+import android.app.AlertDialog
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowDialog
+
+/**
+ * Recorre todas las pantallas: desde INICIO toca cada botón (y cada opción de cada
+ * ventana) hasta 4 niveles, reiniciando la app en cada camino. Cualquier excepción es
+ * una falla. Se omiten solo los botones que abren otra app (cámara, galería, NIIMBOT).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class UiCrawlTest {
+
+    private val skip = setOf(
+        "CON LA CÁMARA", "IMPRIMIR EN NIIMBOT", "TOMAR FOTO", "ELEGIR IMAGEN",
+        "DESDE UNA IMAGEN DE LA GALERÍA", "GUARDAR RESPALDO EN…", "IMPORTAR RESPALDO",
+    )
+    private val noRecurse = setOf("INICIO", "VOLVER", "CANCELAR", "ACEPTAR")
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun buttons(root: View): List<Button> {
+        val out = ArrayList<Button>()
+        fun walk(v: View) {
+            if (v is Button && v.isShown && v.isEnabled) out.add(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+        return out
+    }
+
+    private fun screenText(root: View): String {
+        val sb = StringBuilder()
+        fun walk(v: View) {
+            if (v is TextView && v.isShown) sb.append(v.text).append('|')
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+        return sb.toString()
+    }
+
+    /** Opciones tocables en lo que esté al frente: ventana abierta o pantalla. */
+    private fun options(activity: MainActivity): List<String> {
+        val dialog = ShadowDialog.getLatestDialog()
+        if (dialog != null && dialog.isShowing) {
+            val out = ArrayList<String>()
+            if (dialog is AlertDialog) {
+                val items = shadowOf(dialog).items
+                items?.forEachIndexed { i, it -> out.add("ITEM:$i:$it") }
+                for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_NEGATIVE)) {
+                    val b = dialog.getButton(which)
+                    if (b != null && b.isShown) out.add("DLG:$which:${b.text}")
+                }
+            }
+            dialog.window?.decorView?.let { root -> buttons(root).filter { b -> out.none { it.endsWith(":${b.text}") } }.forEach { out.add("VIEW:${it.text}") } }
+            return out
+        }
+        return buttons(activity.window.decorView).map { "BTN:${it.text}" }
+    }
+
+    private fun press(activity: MainActivity, option: String) {
+        val dialog = ShadowDialog.getLatestDialog()
+        when {
+            option.startsWith("ITEM:") -> {
+                val i = option.split(":")[1].toInt()
+                shadowOf(dialog as AlertDialog).clickOnItem(i)
+            }
+            option.startsWith("DLG:") -> (dialog as AlertDialog).getButton(option.split(":")[1].toInt()).performClick()
+            option.startsWith("VIEW:") -> buttons(dialog!!.window!!.decorView).first { "VIEW:${it.text}" == option }.performClick()
+            else -> {
+                if (dialog != null && dialog.isShowing) dialog.dismiss()
+                buttons(activity.window.decorView).first { "BTN:${it.text}" == option }.performClick()
+            }
+        }
+        idle()
+    }
+
+    private fun label(option: String) = option.substringAfterLast(':').replace('\n', ' ').trim()
+
+    @Test
+    fun everyButtonOnEveryScreen() {
+        val visited = HashSet<String>()
+        val problems = ArrayList<String>()
+        val log = ArrayList<String>()
+        var paths = 0
+        val queue = ArrayDeque<List<String>>()
+        queue.add(emptyList())
+        while (queue.isNotEmpty() && paths < 400) {
+            val path = queue.removeFirst()
+            paths++
+            ShadowDialog.reset()
+            val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val activity = controller.get()
+            idle()
+            try {
+                for (step in path) press(activity, step)
+            } catch (t: Throwable) {
+                val where = (t.stackTrace.firstOrNull { it.className.startsWith("mx.jorge") } ?: t.stackTrace.firstOrNull())
+                problems.add("- ${path.joinToString(" → ") { label(it) }}: **${t.javaClass.simpleName}: ${t.message}** en $where")
+                controller.pause().stop().destroy()
+                continue
+            }
+            val dialog = ShadowDialog.getLatestDialog()
+            val signature = if (dialog != null && dialog.isShowing)
+                "DLG:" + ((dialog as? AlertDialog)?.let { shadowOf(it).title } ?: "") + screenText(dialog.window!!.decorView)
+            else screenText(activity.window.decorView)
+            if (visited.add(signature.take(400)) && path.size < 4) {
+                val title = signature.substringBefore('|').take(40)
+                log.add("- ${if (path.isEmpty()) "INICIO" else path.joinToString(" → ") { label(it) }} ⇒ $title")
+                for (opt in options(activity)) {
+                    val name = label(opt)
+                    if (name in skip) continue
+                    val next = path + opt
+                    if (path.isNotEmpty() && label(path.last()) in noRecurse) continue
+                    queue.add(next)
+                }
+            }
+            controller.pause().stop().destroy()
+        }
+        QaReport.section("Recorrido de botones (${paths} caminos, ${visited.size} pantallas/ventanas distintas)",
+            log.take(150) + listOf("", "### Fallas") + (if (problems.isEmpty()) listOf("- Ninguna.") else problems))
+        assertTrue("Fallas en la interfaz:\n" + problems.joinToString("\n"), problems.isEmpty())
+    }
+}

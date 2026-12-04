@@ -107,6 +107,9 @@ object PrinterLink {
         }
     }
 
+    /** Cierra ya y espera a que quede cerrada (pruebas). */
+    suspend fun closeNow() = mutex.withLock { closeLocked() }
+
     /** Suelta la conexión ahora (por ejemplo, para usar la app NIIMBOT). */
     @JvmStatic
     fun release() {

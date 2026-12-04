@@ -79,7 +79,11 @@ public final class MainActivity extends Activity {
                         Barcode.FORMAT_CODE_128)
                 .enableAutoZoom()
                 .build();
-        scanner = GmsBarcodeScanning.getClient(this, options);
+        try {
+            scanner = GmsBarcodeScanning.getClient(this, options);
+        } catch (RuntimeException error) {
+            scanner = null; // Teléfono sin servicios de Google: el resto de la app sigue.
+        }
         showHome();
         if (savedInstanceState == null) handleLaunchIntent(getIntent());
     }

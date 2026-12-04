@@ -98,6 +98,10 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
                     "Este teléfono no tiene Bluetooth disponible."
                 message.contains("could be reached", ignoreCase = true) ->
                     "No se pudo conectar con la impresora. Revisa que esté encendida, cerca y desconectada de la app NIIMBOT."
+                message.contains("printer returned error", ignoreCase = true) ->
+                    "La impresora reportó un error. Revisa que la tapa esté cerrada, que el rollo esté bien puesto y que no se haya terminado."
+                message.contains("density must be", ignoreCase = true) ->
+                    "Densidad no válida para la impresora."
                 message.contains("Print incomplete", ignoreCase = true) ->
                     "La impresora no confirmó la etiqueta. Revisa el rollo y la tapa, y vuelve a intentar."
                 message.contains("timeout", ignoreCase = true) ->

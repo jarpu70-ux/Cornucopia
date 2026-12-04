@@ -75,6 +75,8 @@ object LabelRenderer {
     /** Tamaños pensados a 8 puntos/mm; se escalan con [PrinterProfile.scalePx]. */
     private const val PARAMS_TEXT_PX_203 = 9
     private const val GAP_PX_203 = 3
+    /** Mínimo de puntos de impresora por módulo (barra o espacio más delgado). */
+    const val MIN_MODULE_DOTS = 1.8
 
     /** Etiqueta lista para imprimir: 96 de ancho × 400 de largo. */
     fun renderForPrinter(p: LabelParams): Bitmap {
@@ -103,6 +105,14 @@ object LabelRenderer {
             "El largo de barras debe estar entre 5 y ${LabelParams.trim(p.labelMm - 1)} mm (etiqueta de ${LabelParams.trim(p.labelMm)} mm)."
         }
         val moduleDots = lengthDots / totalModules
+        // Con menos de ~1.8 puntos por módulo los espacios de 1 módulo no se pueden dibujar
+        // (los "espacios protegidos" se comen las barras) y ningún lector lo lee.
+        require(moduleDots >= MIN_MODULE_DOTS) {
+            "El código es demasiado largo para esta etiqueta: cada barra delgada mediría " +
+                "${LabelParams.trim(moduleDots / DOTS_PER_MM)} mm (mínimo " +
+                "${LabelParams.trim(MIN_MODULE_DOTS / DOTS_PER_MM)} mm con ${p.printer.displayName}). " +
+                "Usa un código más corto o una etiqueta más larga."
+        }
         val reductionDots = p.reductionMm * DOTS_PER_MM
         require(reductionDots < moduleDots) {
             "La reducción (${LabelParams.trim(p.reductionMm)} mm) es mayor que una barra delgada " +
