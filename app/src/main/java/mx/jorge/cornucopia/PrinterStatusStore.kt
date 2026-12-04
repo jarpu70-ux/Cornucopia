@@ -28,7 +28,9 @@ object PrinterStatusStore {
     suspend fun refresh(context: Context, printer: NiimbotPrinter, profile: PrinterProfile, battery: Int): Int? {
         val rfid = runCatching { printer.readRfid() }.getOrNull()
         val detected = RollDetector.labelLengthMm(rfid)
-        if (detected != null) PrintSettings.setDetectedLabelMm(context, detected)
+        // Rollo no reconocido: se olvida la detección anterior y se usa 50 mm (el rollo
+        // habitual), para no recortar un 14×50 con el largo de un 12×40 anterior.
+        PrintSettings.setDetectedLabelMm(context, detected)
         val edit = prefs(context).edit()
             .putString("printer", profile.displayName)
             .putInt("battery", battery)

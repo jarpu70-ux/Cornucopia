@@ -109,6 +109,7 @@ object RollDetector {
     /** Códigos de rollo (chip) ya identificados → largo en mm. */
     private val KNOWN_BARCODES = mapOf(
         "01222281" to 40,   // 12×40 que trae la D11_H (186 etiquetas, tipo 1)
+        "092323003" to 50,  // 14×50 T14*50-125, lote PE0I8275 (el chip reporta 150, tipo 1)
     )
 
     /** Largo en mm, o null si el rollo no se reconoce. */
@@ -120,7 +121,7 @@ object RollDetector {
             if (len != null && len in 20..100) return len
         }
         return when (rfid.totalLabels) {
-            125 -> 50   // T14*50-125
+            125, 150 -> 50   // T14*50 (el chip del lote PE0I8275 reporta 150)
             160, 186 -> 40   // 12×40 (el de la D11_H reporta 186 en el chip)
             else -> null
         }
