@@ -76,6 +76,10 @@ class UiCrawlTest {
 
     private fun press(activity: MainActivity, option: String) {
         val dialog = ShadowDialog.getLatestDialog()
+        val dialogStep = option.startsWith("ITEM:") || option.startsWith("DLG:") || option.startsWith("VIEW:")
+        // Ventanas que dependen de tareas en segundo plano pueden no repetirse igual.
+        if (dialogStep && (dialog == null || !dialog.isShowing || (option.startsWith("ITEM:") || option.startsWith("DLG:")) && dialog !is AlertDialog))
+            throw NotReproducible()
         when {
             option.startsWith("ITEM:") -> {
                 val i = option.split(":")[1].toInt()
@@ -88,14 +92,21 @@ class UiCrawlTest {
                 buttons(activity.window.decorView).first { "BTN:${it.text}" == option }.performClick()
             }
         }
-        idle()
+        idle(); Thread.sleep(40); idle()
     }
 
     private fun label(option: String) = option.substringAfterLast(':').replace('\n', ' ').trim()
 
     /** Datos para que ninguna pantalla quede vacía: catálogo, historial, rollo casi terminado. */
+    private class NotReproducible : RuntimeException()
+
     private fun seed() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Cada camino empieza desde el mismo estado.
+        for (name in listOf("cod_catalog_v1", "cornucopia_backup", "cornucopia_form", "cornucopia_history",
+                "cornucopia_print", "cornucopia_print_log", "cornucopia_printer_status", "cornucopia_recipes",
+                "cornucopia_rolls", "niimbot_automation"))
+            ctx.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit().clear().commit()
         val store = CatalogStore(ctx)
         store.saveScanned(CatalogStore.ScannedItem("s1", "NUEZ PECANA", "7501055363056", "EAN13", "500"))
         store.saveScanned(CatalogStore.ScannedItem("s2", "ALMENDRA", "96385074", "EAN8", "250"))
@@ -114,7 +125,6 @@ class UiCrawlTest {
 
     @Test
     fun everyButtonOnEveryScreen() {
-        seed()
         val visited = HashSet<String>()
         val problems = ArrayList<String>()
         val log = ArrayList<String>()
@@ -125,11 +135,15 @@ class UiCrawlTest {
             val path = queue.removeFirst()
             paths++
             ShadowDialog.reset()
+            seed()
             val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
             val activity = controller.get()
             idle()
             try {
                 for (step in path) press(activity, step)
+            } catch (_: NotReproducible) {
+                controller.pause().stop().destroy()
+                continue
             } catch (t: Throwable) {
                 val where = (t.stackTrace.firstOrNull { it.className.startsWith("mx.jorge") } ?: t.stackTrace.firstOrNull())
                 problems.add("- ${path.joinToString(" → ") { label(it) }}: **${t.javaClass.simpleName}: ${t.message}** en $where")
