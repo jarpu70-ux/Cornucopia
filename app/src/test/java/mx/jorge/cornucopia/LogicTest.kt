@@ -82,7 +82,7 @@ class LogicTest {
 
     @Test
     fun ean13_checkDigit() {
-        assertEquals("7501055363057", Ean13Codec.appendCheckDigit("750105536305"))
+        assertEquals("7501055363056", Ean13Codec.appendCheckDigit("750105536305"))
         repeat(2000) {
             val d = digits(12)
             var s = 0
@@ -90,7 +90,7 @@ class LogicTest {
             assertEquals(d + ((10 - s % 10) % 10), Ean13Codec.appendCheckDigit(d))
             Ean13Codec.validate(Ean13Codec.appendCheckDigit(d))
         }
-        expectError { Ean13Codec.validate("7501055363058") }
+        expectError { Ean13Codec.validate("7501055363057") }
     }
 
     // ---------------------------------------------------------------- CODE 128

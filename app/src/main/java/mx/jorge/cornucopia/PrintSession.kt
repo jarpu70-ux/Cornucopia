@@ -105,7 +105,7 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
                 message.contains("Print incomplete", ignoreCase = true) ->
                     "La impresora no confirmó la etiqueta. Revisa el rollo y la tapa, y vuelve a intentar."
                 message.contains("timeout", ignoreCase = true) ->
-                    "La impresora dejó de responder ($message)."
+                    "La impresora dejó de responder. Revisa que siga encendida, cerca y con la tapa cerrada."
                 message.isNotBlank() -> message
                 else -> "No se pudo completar la impresión."
             }

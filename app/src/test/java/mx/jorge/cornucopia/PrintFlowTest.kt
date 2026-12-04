@@ -114,7 +114,7 @@ class PrintFlowTest {
                 report.add("- T2 **${p.name}** no genera código: ${e.message} (dato de fábrica incompleto)")
             }
         }
-        out.add(Product("CATÁLOGO", "EAN13 SUPER", "7501055363057", "7501055363057", BarcodeKind.EAN13, false))
+        out.add(Product("CATÁLOGO", "EAN13 SUPER", "7501055363056", "7501055363056", BarcodeKind.EAN13, false))
         out.add(Product("CATÁLOGO", "EAN8", "96385074", "96385074", BarcodeKind.EAN8, false))
         out.add(Product("CATÁLOGO", "UPC-A", "036000291452", "036000291452", BarcodeKind.UPCA, false))
         out.add(Product("CATÁLOGO", "UPC-E", "01234565", "01234565", BarcodeKind.UPCE, false))
@@ -269,6 +269,7 @@ class PrintFlowTest {
             "- Físicamente salió 1 etiqueta (${fake.pages.size}), pero la app cuenta ${out.printed}: la impresora se apagó antes de confirmar el fin del trabajo (PrintEnd).",
             "- Historial: ${hist.take(2).joinToString { (if (it.ok) "✓ " else "✗ ") + it.details }}",
         ))
+        assertEquals("la etiqueta que sí salió cuenta como impresa", 1, out.printed)
         assertTrue(hist.first().let { !it.ok })
     }
 

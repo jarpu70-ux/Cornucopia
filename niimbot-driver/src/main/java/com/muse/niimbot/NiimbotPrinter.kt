@@ -196,7 +196,16 @@ class NiimbotPrinter(
 
         val confirmed = pollUntilComplete(copies)
 
-        transceive(NiimbotPacket(Opcodes.PRINT_END, byteArrayOf(1)), Opcodes.R_PRINT_END)
+        // Si la impresora ya confirmó las páginas, un PrintEnd sin respuesta (se apagó
+        // justo al terminar) NO es una etiqueta fallida: ya salió. Reportarla como error
+        // haría que el usuario la reimprima y quede duplicada.
+        val ended = runCatching {
+            transceive(NiimbotPacket(Opcodes.PRINT_END, byteArrayOf(1)), Opcodes.R_PRINT_END)
+        }
+        if (ended.isFailure) {
+            if (confirmed < copies) throw ended.exceptionOrNull()!!
+            log("WARN  PrintEnd sin respuesta después de confirmar $confirmed página(s)")
+        }
 
         val result = PrintResult(copies, confirmed, System.currentTimeMillis() - started)
         if (!result.complete)

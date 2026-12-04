@@ -187,12 +187,13 @@ class FakeNiimbot(
                 pagesPrinted++
                 rollUsed++
                 reply(Opcodes.R_PAGE_END, byteArrayOf(1))
-                if (dieAfterPages > 0 && pages.size >= dieAfterPages) {
-                    // La respuesta de PageEnd sí sale; después, silencio.
-                    scope.launch { delay(5); alive = false }
-                }
             }
             Opcodes.PRINT_END -> {
+                if (dieAfterPages > 0 && pages.size >= dieAfterPages) {
+                    // La etiqueta ya salió y se confirmó; se apaga antes de contestar PrintEnd.
+                    alive = false
+                    return
+                }
                 reply(Opcodes.R_PRINT_END, byteArrayOf(1))
                 jobsEnded++
                 if (dieAfterJobs > 0 && jobsEnded >= dieAfterJobs) scope.launch { delay(5); alive = false }

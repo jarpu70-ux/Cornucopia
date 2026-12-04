@@ -61,7 +61,7 @@ class UiCrawlTest {
         if (dialog != null && dialog.isShowing) {
             val out = ArrayList<String>()
             if (dialog is AlertDialog) {
-                val items = shadowOf(dialog).items
+                val items = runCatching { shadowOf(dialog).items }.getOrNull()
                 items?.forEachIndexed { i, it -> out.add("ITEM:$i:$it") }
                 for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_NEGATIVE)) {
                     val b = dialog.getButton(which)

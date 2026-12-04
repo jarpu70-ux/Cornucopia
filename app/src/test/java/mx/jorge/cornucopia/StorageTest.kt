@@ -81,7 +81,7 @@ class StorageTest {
     @Test
     fun backup_roundTrip_andHostileInput() {
         val store = CatalogStore(ctx)
-        store.saveScanned(CatalogStore.ScannedItem("s1", "NUEZ", "7501055363057", "EAN13", "500"))
+        store.saveScanned(CatalogStore.ScannedItem("s1", "NUEZ", "7501055363056", "EAN13", "500"))
         val exported = CatalogBackup.exportText(ctx)
 
         // Reemplazar con un respaldo hostil: tipos raros, nulos, campos que faltan, formato futuro.
