@@ -81,7 +81,9 @@ class PrintFlowTest {
     private fun waitFor(box: Array<Outcome?>, timeoutMs: Long = 40_000): Outcome {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (box[0] == null) {
-            shadowOf(Looper.getMainLooper()).idle()
+            // El reloj de Robolectric no avanza solo: los delay() del hilo principal
+            // (sondeo de estado cada 90 ms) necesitan que avance junto con el real.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3))
             if (System.currentTimeMillis() > deadline) throw AssertionError("la impresión no terminó en ${timeoutMs} ms")
             Thread.sleep(2)
         }
@@ -318,7 +320,7 @@ class PrintFlowTest {
         val a = start(t1Spec(), intArrayOf(1), null, dp)
         val b = start(t1Spec(), intArrayOf(1), null, dp)
         waitFor(a)
-        repeat(50) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        repeat(50) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5)); Thread.sleep(5) }
         assertNull("el segundo toque no hace nada", b[0])
         assertEquals(1, fake.pages.size)
     }

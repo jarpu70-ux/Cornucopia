@@ -160,8 +160,14 @@ class DirectPrinter(context: Context) {
         fun onFinished(error: String?)
     }
 
+    /**
+     * La pantalla se cierra. Una impresión en curso NO se corta (dejaría la impresora a
+     * media página): termina sola y después se libera todo.
+     */
     fun release() {
-        scope.cancel()
+        val running = job
+        if (running != null && running.isActive) running.invokeOnCompletion { scope.cancel() }
+        else scope.cancel()
     }
 
     /**

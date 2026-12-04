@@ -12,6 +12,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.Collections
@@ -61,6 +62,7 @@ class FakeNiimbot(
         scope.launch {
             for (bytes in outbox) {
                 delay(1)
+                incoming.subscriptionCount.first { it > 0 }
                 // Fragmentado como en RFCOMM: el driver debe reensamblar.
                 val cut = bytes.size / 2
                 incoming.emit(bytes.copyOfRange(0, cut))
