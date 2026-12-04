@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) pendingPhoto = savedInstanceState.getParcelable("pendingPhoto");
         catalog = new CatalogStore(this);
         directPrinter = new DirectPrinter(this);
         GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
@@ -142,7 +143,18 @@ public final class MainActivity extends Activity {
         content.addView(t2);
 
         Button scannerButton = accentButton("Escanear código");
-        scannerButton.setOnClickListener(v -> scanBarcode());
+        scannerButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("ESCANEAR CÓDIGO")
+                .setItems(new String[]{
+                        "CON LA CÁMARA",
+                        "DESDE UNA IMAGEN DE LA GALERÍA",
+                        "VERIFICAR CALIDAD DE UNA ETIQUETA"}, (d, which) -> {
+                    if (which == 0) scanBarcode();
+                    else if (which == 1) pickImage(REQUEST_IMAGE_ADD);
+                    else chooseVerifySource();
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show());
         content.addView(scannerButton);
 
         Button scannedCatalog = primaryButton("Catálogo");
@@ -171,6 +183,130 @@ public final class MainActivity extends Activity {
 
     private static final int REQUEST_EXPORT = 51;
     private static final int REQUEST_IMPORT = 52;
+    private static final int REQUEST_IMAGE_ADD = 53;
+    private static final int REQUEST_IMAGE_VERIFY = 54;
+    private static final int REQUEST_PHOTO_VERIFY = 55;
+    private android.net.Uri pendingPhoto;
+
+    // ------------------------------------------------------------ códigos desde imágenes
+
+    private void pickImage(int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        startActivityForResult(Intent.createChooser(intent, "ELIGE UNA IMAGEN"), requestCode);
+    }
+
+    private void chooseVerifySource() {
+        new AlertDialog.Builder(this)
+                .setTitle("VERIFICAR CALIDAD")
+                .setMessage("Toma una foto cercana, derecha y bien enfocada de la etiqueta. "
+                        + "Si la pones sobre un fondo oscuro, también se mide su tamaño.")
+                .setPositiveButton("TOMAR FOTO", (d, w) -> takeVerifyPhoto())
+                .setNeutralButton("ELEGIR IMAGEN", (d, w) -> pickImage(REQUEST_IMAGE_VERIFY))
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    private void takeVerifyPhoto() {
+        try {
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, "VERIFICAR_" + System.currentTimeMillis() + ".jpg");
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Cornucopia/Verificar");
+            pendingPhoto = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingPhoto);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_PHOTO_VERIFY);
+        } catch (Exception error) {
+            showAlert("No se pudo abrir la cámara", message(error));
+        }
+    }
+
+    private void handleImage(android.net.Uri uri, boolean verify) {
+        toast("Buscando el código en la imagen…");
+        runAsync(() -> {
+            android.graphics.Bitmap bitmap = BarcodeImage.load(this, uri);
+            BarcodeImage.Decoded decoded = BarcodeImage.decode(bitmap);
+            if (decoded == null) return null;
+            return verify ? new Object[]{decoded, BarcodeImage.verify(this, decoded)} : new Object[]{decoded, null};
+        }, result -> {
+            if (result == null) {
+                showAlert("No se encontró un código",
+                        "No se pudo leer ningún CODE 128, EAN-13, EAN-8 o UPC en la imagen. "
+                                + "Prueba con una imagen más nítida o más cercana.");
+                return;
+            }
+            BarcodeImage.Decoded decoded = (BarcodeImage.Decoded) result[0];
+            if (verify) showVerifyReport(decoded, (BarcodeImage.Report) result[1]);
+            else addDecoded(decoded);
+        });
+    }
+
+    private void addDecoded(BarcodeImage.Decoded decoded) {
+        try {
+            if (decoded.kind == BarcodeKind.EAN13) Ean13Codec.validate(decoded.text);
+            else ZxingBarcodeRenderer.render(decoded.kind, decoded.text);
+            continueScannedCode(decoded.kind, decoded.text);
+        } catch (Exception error) {
+            showAlert("Código no válido", message(error));
+        }
+    }
+
+    private void showVerifyReport(BarcodeImage.Decoded decoded, BarcodeImage.Report report) {
+        currentBackAction = this::showHome;
+        LinearLayout content = screen("Verificación");
+
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(report.preview);
+        image.setAdjustViewBounds(true);
+        content.addView(image, matchWrap());
+
+        TextView verdict = body(report.verdict);
+        verdict.setTextSize(18f);
+        verdict.setTypeface(Typeface.DEFAULT_BOLD);
+        verdict.setTextColor(levelColor(report.verdictLevel));
+        verdict.setPadding(0, dp(12), 0, dp(8));
+        content.addView(verdict);
+
+        for (BarcodeImage.Line line : report.lines) {
+            String mark;
+            switch (line.level) {
+                case OK: mark = "✓ "; break;
+                case WARN: mark = "⚠ "; break;
+                case BAD: mark = "✗ "; break;
+                default: mark = "• ";
+            }
+            TextView item = body(mark + line.text);
+            item.setTextSize(13f);
+            item.setTextColor(levelColor(line.level));
+            item.setPadding(0, dp(3), 0, dp(3));
+            content.addView(item);
+        }
+
+        Button add = primaryButton("Agregar al catálogo");
+        add.setOnClickListener(v -> addDecoded(decoded));
+        content.addView(add);
+
+        Button again = accentButton("Verificar otra");
+        again.setOnClickListener(v -> chooseVerifySource());
+        content.addView(again);
+
+        Button home = secondaryButton("Inicio");
+        home.setOnClickListener(v -> showHome());
+        content.addView(home);
+        setScreen(content);
+    }
+
+    private int levelColor(BarcodeImage.Level level) {
+        switch (level) {
+            case OK: return Color.rgb(47, 107, 58);
+            case WARN: return Color.rgb(176, 98, 18);
+            case BAD: return Color.rgb(160, 40, 30);
+            default: return Color.rgb(58, 36, 21);
+        }
+    }
 
     private void showBackup() {
         currentBackAction = this::showHome;
@@ -213,7 +349,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PHOTO_VERIFY) {
+            android.net.Uri photo = pendingPhoto;
+            pendingPhoto = null;
+            if (resultCode == RESULT_OK && photo != null) handleImage(photo, true);
+            else if (photo != null) getContentResolver().delete(photo, null, null);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQUEST_IMAGE_ADD) {
+            handleImage(data.getData(), false);
+            return;
+        }
+        if (requestCode == REQUEST_IMAGE_VERIFY) {
+            handleImage(data.getData(), true);
+            return;
+        }
         android.net.Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT) {
             try {
@@ -258,6 +409,12 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             showAlert("No se pudo importar", message(error));
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingPhoto != null) outState.putParcelable("pendingPhoto", pendingPhoto);
     }
 
     @Override

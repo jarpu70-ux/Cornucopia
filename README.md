@@ -1,8 +1,13 @@
-# Cornucopia 1.11
+# Cornucopia 1.12
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.12
+
+- **ESCANEAR CÓDIGO** ofrece tres opciones: con la cámara, **desde una imagen de la galería** (p. ej. un código bajado de internet, se agrega como producto) y **verificar calidad de una etiqueta**.
+- **Verificador** (foto o imagen): contenido, patrón CODE 128 (inicio A/B/C, cambios de modo, si es igual al de IMPRIMIR o formato T1.2), grosor de barras y espacios, espacio/barra fina más débil, margen blanco y, sobre fondo oscuro, tamaño estimado contra tu receta. Veredicto: se lee bien / puede costar / probablemente no lea.
 
 ## Cambios de la 1.11
 
