@@ -18,7 +18,8 @@ import android.graphics.Bitmap
  */
 object ImageEncoder {
 
-    const val MAX_WIDTH_PX = 96
+    /** Widest supported printhead: D11_H = 144 px (D110_M = 96 px). */
+    const val MAX_WIDTH_PX = 144
 
     /** Rows with fewer than this many black pixels use the indexed encoding. */
     private const val INDEXED_THRESHOLD = 6

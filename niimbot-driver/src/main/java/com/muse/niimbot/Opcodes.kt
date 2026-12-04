@@ -57,6 +57,8 @@ object Opcodes {
     }
 
     const val MODEL_ID_D110_M = 2320
+    /** D11_H, 300 dpi, cabezal de 144 puntos (printers.niim.blue). */
+    const val MODEL_ID_D11_H = 528
 
     private val NAMES = mapOf(
         PRINT_START to "PrintStart", SET_RTC to "SetRtc", SET_PAGE_SIZE to "SetPageSize",

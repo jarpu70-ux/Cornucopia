@@ -42,6 +42,7 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var connectedD11H = false
     private var job: Job? = null
     private var pending: (() -> Unit)? = null
 
@@ -81,7 +82,7 @@ class MainActivity : Activity() {
         })
         root.addView(text(
             "ÚSALA DESPUÉS DE CORTAR, ANTES DE IMPRIMIR LA SIGUIENTE TANDA. " +
-                "DESCONECTA LA D110_M DE NIIMBOT Y DE CORNUCOPIA ANTES DE USARLA."
+                "DESCONECTA LA IMPRESORA DE NIIMBOT Y DE CORNUCOPIA ANTES DE USARLA."
         ).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(18)) })
 
         root.addView(button("AJUSTAR PAPEL", orange) { withPermission { calibrate() } })
@@ -141,8 +142,9 @@ class MainActivity : Activity() {
 
     private fun blankLabel() {
         run("AVANZANDO UNA ETIQUETA…") { printer ->
-            // 96 × 400 puntos = etiqueta T14×50 completa, toda en blanco.
-            val blank = Bitmap.createBitmap(96, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            // Etiqueta T14×50 completa, toda en blanco: D110_M 96 × 400, D11_H 144 × 591 puntos.
+            val (w, h) = if (connectedD11H) 144 to 591 else 96 to 400
+            val blank = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
             try {
                 printer.printBitmap(blank, density = 1, labelType = 1, copies = 1)
             } finally {
@@ -159,7 +161,7 @@ class MainActivity : Activity() {
         job = scope.launch {
             var printer: NiimbotPrinter? = null
             try {
-                status("CONECTANDO CON NIIMBOT D110_M…")
+                status("CONECTANDO CON LA IMPRESORA NIIMBOT…")
                 val transport = NiimbotPrinterConnector(applicationContext).connect(scope)
                 log("Transporte: ${transport.name}")
                 val active = NiimbotPrinter(transport, scope) { line ->
@@ -167,7 +169,8 @@ class MainActivity : Activity() {
                 }
                 printer = active
                 val info = active.connect()
-                if (!info.isD110M) throw NiimbotException("La impresora conectada es ${info.modelName}; se requiere una D110_M.")
+                if (!info.isD110M && !info.isD11H) throw NiimbotException("La impresora conectada es ${info.modelName}; se requiere una D110_M o D11_H.")
+                connectedD11H = info.isD11H
                 log("Conectada · batería ${info.battery} · firmware ${info.softVersion}")
                 status(start)
                 status(action(active))
@@ -190,8 +193,8 @@ class MainActivity : Activity() {
                 "LA IMPRESORA NO RESPONDIÓ AL AJUSTE. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
             m.contains("error after", true) ->
                 "LA IMPRESORA RESPONDIÓ CON ERROR. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
-            m.contains("No NIIMBOT D110_M", true) || m.contains("could be reached", true) ->
-                "NO SE ENCONTRÓ LA D110_M. ENCIÉNDELA Y DESCONÉCTALA DE NIIMBOT Y CORNUCOPIA."
+            m.contains("No NIIMBOT", true) || m.contains("could be reached", true) ->
+                "NO SE ENCONTRÓ LA IMPRESORA. ENCIÉNDELA Y DESCONÉCTALA DE NIIMBOT Y CORNUCOPIA."
             m.contains("Bluetooth is turned off", true) -> "BLUETOOTH ESTÁ APAGADO."
             else -> "NO SE PUDO COMPLETAR: ${m.uppercase()}"
         }

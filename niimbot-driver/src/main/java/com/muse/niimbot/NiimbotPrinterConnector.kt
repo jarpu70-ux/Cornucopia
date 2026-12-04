@@ -126,7 +126,7 @@ class NiimbotPrinterConnector(
         } catch (error: Exception) {
             throw NiimbotException(
                 listOfNotNull(
-                    "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
+                    "No NIIMBOT printer could be reached over Bluetooth Classic or BLE",
                     classicError,
                     pairedBleError,
                     "BLE: ${chain(error)}",
@@ -150,7 +150,7 @@ class NiimbotPrinterConnector(
         }
         throw NiimbotException(
             listOfNotNull(
-                "No NIIMBOT D110_M could be reached over Bluetooth Classic or BLE",
+                "No NIIMBOT printer could be reached over Bluetooth Classic or BLE",
                 classicError,
                 pairedBleError,
                 "BLE ${device.address}: ${bleError?.let { chain(it) }}",
@@ -204,7 +204,7 @@ class NiimbotPrinterConnector(
             }
         }
         return device ?: throw NiimbotException(
-            "BLE scan timed out without finding a D110_M; devices seen: " +
+            "BLE scan timed out without finding a NIIMBOT printer; devices seen: " +
                 (if (seen.isEmpty()) "none" else seen.joinToString(", "))
         )
     }
@@ -218,6 +218,7 @@ class NiimbotPrinterConnector(
 
     private fun looksLikeNiimbot(name: String?): Boolean {
         val n = name?.lowercase().orEmpty()
-        return n.contains("niimbot") || n.contains("d110")
+        // D110_M advertises "D110_M-…", D11_H advertises "D11_H-…".
+        return n.contains("niimbot") || n.contains("d110") || n.contains("d11_h") || n.contains("d11h") || n.startsWith("d11")
     }
 }

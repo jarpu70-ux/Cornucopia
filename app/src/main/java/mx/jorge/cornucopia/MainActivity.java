@@ -1024,7 +1024,7 @@ public final class MainActivity extends Activity {
             toast("Ya hay una impresión en curso.");
             return;
         }
-        TextView status = body("Conectando con NIIMBOT D110_M…");
+        TextView status = body("Conectando con la impresora NIIMBOT…");
         status.setPadding(dp(22), dp(12), dp(22), dp(4));
         AlertDialog progress = new AlertDialog.Builder(this)
                 .setTitle("IMPRIMIENDO")

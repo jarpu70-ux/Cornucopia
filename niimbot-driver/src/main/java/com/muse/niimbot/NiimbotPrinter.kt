@@ -65,7 +65,7 @@ class NiimbotPrinter(
                 }
             }
             val info = readDeviceInfo()
-            if (!info.isD110M) log("WARN  unexpected model id ${info.modelId} (expected ${Opcodes.MODEL_ID_D110_M})")
+            if (!info.isD110M && !info.isD11H) log("WARN  unexpected model id ${info.modelId} (expected D110_M ${Opcodes.MODEL_ID_D110_M} or D11_H ${Opcodes.MODEL_ID_D11_H})")
             log("Connected: ${info.modelName} sn=${info.serial} fw=${info.softVersion} batt=${info.battery}")
             _state.value = PrinterState.Ready(info)
             return info
@@ -99,7 +99,11 @@ class NiimbotPrinter(
                      else serialBytes.joinToString("") { "%02x".format(it) }
         return DeviceInfo(
             modelId = model,
-            modelName = if (model == Opcodes.MODEL_ID_D110_M) "NIIMBOT D110_M" else "NIIMBOT (id $model)",
+            modelName = when (model) {
+                Opcodes.MODEL_ID_D110_M -> "NIIMBOT D110_M"
+                Opcodes.MODEL_ID_D11_H -> "NIIMBOT D11_H"
+                else -> "NIIMBOT (id $model)"
+            },
             serial = serial,
             softVersion = "%.2f".format(soft / 100.0),
             hardVersion = "%.2f".format(hard / 100.0),

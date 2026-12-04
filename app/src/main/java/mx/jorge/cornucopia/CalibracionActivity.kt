@@ -44,6 +44,8 @@ class CalibracionActivity : Activity() {
     private lateinit var reductionsField: EditText
     private lateinit var offsetsField: EditText
     private lateinit var printOffsetField: EditText
+    /** Impresora a la que pertenece el corrimiento mostrado en [printOffsetField]. */
+    private var offsetFieldPrinter: PrinterProfile = PrinterProfile.D110_M
     private lateinit var heightField: EditText
     private lateinit var numberHeightField: EditText
     private val densityBoxes = ArrayList<CheckBox>()
@@ -100,7 +102,7 @@ class CalibracionActivity : Activity() {
             setTextColor(brownDark)
         })
         root.addView(TextView(this).apply {
-            text = "Calibración de impresión directa · NIIMBOT D110_M · T14×50"
+            text = "Calibración de impresión directa · ${PrintSettings.printer(this@CalibracionActivity).displayName} · T14×50\n(se detecta sola al imprimir: D110_M o D11_H)"
             textSize = 13f
             setTextColor(ink)
             setPadding(0, 0, 0, dp(12))
@@ -157,9 +159,10 @@ class CalibracionActivity : Activity() {
         }
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        offsetFieldPrinter = PrintSettings.printer(this)
         printOffsetField = field(
-            root, "CORRIMIENTO QUE USA EL BOTÓN IMPRIMIR (MM)",
-            InputType.TYPE_CLASS_TEXT, LabelParams.trim(PrintSettings.offsetMm(this)),
+            root, "CORRIMIENTO QUE USA EL BOTÓN IMPRIMIR · ${offsetFieldPrinter.name} (MM)",
+            InputType.TYPE_CLASS_TEXT, LabelParams.trim(PrintSettings.offsetMm(this, offsetFieldPrinter)),
             "Positivo = a la derecha. Se guarda al salir."
         )
 
@@ -170,7 +173,7 @@ class CalibracionActivity : Activity() {
             textSize = 14f
             setTextColor(ink)
             setPadding(0, dp(8), 0, dp(8))
-            text = "Antes de imprimir, desconecta la D110_M de la app NIIMBOT."
+            text = "Antes de imprimir, desconecta la impresora de la app NIIMBOT."
         }
         root.addView(statusText)
 
@@ -307,6 +310,7 @@ class CalibracionActivity : Activity() {
                     dither = ditherBox.isChecked, showNumber = numberBox.isChecked,
                     numberHeightMm = numberHeight, showParams = paramsBox.isChecked,
                     offsetMm = offset,
+                    printer = PrintSettings.printer(this),
                 )
             )
         }
@@ -513,7 +517,7 @@ class CalibracionActivity : Activity() {
             .putBoolean("params", paramsBox.isChecked)
             .apply()
         printOffsetField.text.toString().trim().replace(',', '.').toDoubleOrNull()
-            ?.let { PrintSettings.setOffsetMm(this, it) }
+            ?.let { PrintSettings.setOffsetMm(this, offsetFieldPrinter, it) }
     }
 
     private fun restoreForm() {

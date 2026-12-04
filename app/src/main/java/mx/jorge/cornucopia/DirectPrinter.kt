@@ -54,10 +54,10 @@ class DirectPrinter(context: Context) {
         job = scope.launch {
             var printed = 0
             try {
-                labels.forEach { saveLog(it) }
                 PrintSession(appContext, scope).printAll(labels, object : PrintSession.Listener {
                     override fun onStatus(message: String) = callback.onStatus(message.uppercase())
                     override fun onPrinted(params: LabelParams) {
+                        saveLog(params)
                         printed++
                     }
                 })
@@ -90,8 +90,8 @@ class DirectPrinter(context: Context) {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val code = params.text.orEmpty().filter { it.isLetterOrDigit() }.take(24)
             val name = String.format(
-                Locale.US, "IMP_%s_%s_D%d_R%s_C%s_v1.6.png",
-                stamp, code, params.density,
+                Locale.US, "IMP_%s_%s_%s_D%d_R%s_C%s_v1.7.png",
+                stamp, code, params.printer.name, params.density,
                 LabelParams.trim(params.reductionMm), LabelParams.trim(params.offsetMm)
             )
             val values = ContentValues().apply {
@@ -128,6 +128,8 @@ class DirectPrinter(context: Context) {
         widths = spec.widths,
         text = spec.text,
         offsetMm = PrintSettings.offsetMm(appContext),
+        printer = PrintSettings.printer(appContext),
+        autoOffset = true,
         // EAN/UPC: igual que en la 1.3/1.4 (sin guarda nítida ni espacios protegidos).
         crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
         protectSpaces = spec.code128,

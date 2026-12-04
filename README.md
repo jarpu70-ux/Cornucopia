@@ -1,8 +1,16 @@
-# Cornucopia 1.6
+# Cornucopia 1.7
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.7
+
+- **NIIMBOT D11_H** (300 dpi, cabezal de 144 puntos, model id 528) además de la D110_M (203 dpi).
+- La impresora se **detecta sola al conectar** y cada etiqueta se dibuja a su resolución: D110_M 400×96 puntos, D11_H 591×144 puntos por etiqueta T14×50.
+- **Corrimiento por impresora**: D110_M conserva su valor (+0.8 mm de inicio); D11_H empieza en 0 porque calibra la etiqueta sola.
+- El registro de impresión incluye el modelo en el nombre del archivo.
+- Ajuste 0.2 también acepta la D11_H.
 
 ## Cambios de la 1.6
 

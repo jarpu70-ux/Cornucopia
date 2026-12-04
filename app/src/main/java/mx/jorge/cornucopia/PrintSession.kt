@@ -6,7 +6,11 @@ import com.muse.niimbot.NiimbotPrinter
 import com.muse.niimbot.NiimbotPrinterConnector
 import kotlinx.coroutines.CoroutineScope
 
-/** Conecta con la D110_M e imprime una serie de etiquetas de prueba, una por una. */
+/**
+ * Conecta con la impresora (D110_M o D11_H) e imprime las etiquetas una por una.
+ * Detecta el modelo al conectar, lo guarda en [PrintSettings] y vuelve a dibujar cada
+ * etiqueta con la resolución de esa impresora.
+ */
 class PrintSession(private val context: Context, private val scope: CoroutineScope) {
 
     interface Listener {
@@ -18,7 +22,7 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
     suspend fun printAll(jobs: List<LabelParams>, listener: Listener) {
         var printer: NiimbotPrinter? = null
         try {
-            listener.onStatus("Conectando con NIIMBOT D110_M…")
+            listener.onStatus("Conectando con la impresora NIIMBOT…")
             val transport = NiimbotPrinterConnector(context.applicationContext).connect(scope)
             listener.onLog("Transporte: ${transport.name}")
             val active = NiimbotPrinter(transport, scope) { line ->
@@ -26,12 +30,18 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
             }
             printer = active
             val info = active.connect()
-            if (!info.isD110M) {
-                throw NiimbotException("La impresora conectada es ${info.modelName}; se requiere una NIIMBOT D110_M.")
-            }
-            listener.onStatus("Conectada · batería ${info.battery} · firmware ${info.softVersion}")
+            val profile = PrinterProfile.fromModelId(info.modelId)
+                ?: throw NiimbotException(
+                    "La impresora conectada es ${info.modelName}; se requiere una NIIMBOT D110_M o D11_H."
+                )
+            PrintSettings.setPrinter(context, profile)
+            listener.onStatus("Conectada: ${profile.displayName} · batería ${info.battery} · firmware ${info.softVersion}")
 
-            jobs.forEachIndexed { index, job ->
+            jobs.forEachIndexed { index, original ->
+                val job = original.copy(
+                    printer = profile,
+                    offsetMm = if (original.autoOffset) PrintSettings.offsetMm(context, profile) else original.offsetMm,
+                )
                 listener.onStatus("Imprimiendo ${index + 1} de ${jobs.size}: ${job.summary()}")
                 val bitmap = LabelRenderer.renderForPrinter(job)
                 try {
@@ -61,18 +71,18 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
         fun friendlyMessage(error: Throwable): String {
             val message = error.message.orEmpty()
             return when {
-                message.contains("No NIIMBOT D110_M", ignoreCase = true) ->
-                    "No se encontró la D110_M. Enciéndela, activa Bluetooth y Ubicación, y desconéctala de la app NIIMBOT antes de reintentar."
+                message.contains("No NIIMBOT printer", ignoreCase = true) ->
+                    "No se encontró la impresora. Enciéndela, activa Bluetooth y Ubicación, y desconéctala de la app NIIMBOT antes de reintentar."
                 message.contains("BLE scan", ignoreCase = true) ->
-                    "No se pudo buscar la D110_M por Bluetooth. Activa Bluetooth y Ubicación, y revisa el permiso de Dispositivos cercanos."
+                    "No se pudo buscar la impresora por Bluetooth. Activa Bluetooth y Ubicación, y revisa el permiso de Dispositivos cercanos."
                 message.contains("BLE connect", ignoreCase = true) ->
-                    "Se encontró la D110_M, pero no aceptó la conexión. Desconéctala de la app NIIMBOT y vuelve a intentar."
+                    "Se encontró la impresora, pero no aceptó la conexión. Desconéctala de la app NIIMBOT y vuelve a intentar."
                 message.contains("Bluetooth is turned off", ignoreCase = true) ->
                     "Bluetooth está apagado. Actívalo y vuelve a intentar."
                 message.contains("Bluetooth is not available", ignoreCase = true) ->
                     "Este teléfono no tiene Bluetooth disponible."
                 message.contains("could be reached", ignoreCase = true) ->
-                    "No se pudo conectar con la D110_M. Revisa que esté encendida, cerca y desconectada de la app NIIMBOT."
+                    "No se pudo conectar con la impresora. Revisa que esté encendida, cerca y desconectada de la app NIIMBOT."
                 message.contains("Print incomplete", ignoreCase = true) ->
                     "La impresora no confirmó la etiqueta. Revisa el rollo y la tapa, y vuelve a intentar."
                 message.contains("timeout", ignoreCase = true) ->

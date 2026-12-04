@@ -16,6 +16,8 @@ data class DeviceInfo(
 ) {
     /** `true` when [modelId] matches the D110_M this driver was validated against (2320). */
     val isD110M: Boolean get() = modelId == Opcodes.MODEL_ID_D110_M
+    /** `true` for the 300 dpi D11_H (model id 528). */
+    val isD11H: Boolean get() = modelId == Opcodes.MODEL_ID_D11_H
 }
 
 /**

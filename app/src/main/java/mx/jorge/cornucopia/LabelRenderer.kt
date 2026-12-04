@@ -39,6 +39,10 @@ data class LabelParams(
      * 1 módulo (~2.4 puntos) queden con una sola columna blanca y se cierren al imprimir.
      */
     val protectSpaces: Boolean = false,
+    /** Impresora para la que se dibuja (resolución y ancho de cabezal). */
+    val printer: PrinterProfile = PrinterProfile.D110_M,
+    /** true = el corrimiento se toma de los ajustes de la impresora que se conecte. */
+    val autoOffset: Boolean = false,
 ) {
     fun summary(): String = String.format(
         Locale.US, "#%d D%d L%s R%s %s", id, density,
@@ -61,14 +65,9 @@ data class LabelParams(
  * punto más cercano y las barras salen lisas.
  */
 object LabelRenderer {
-    const val DOTS_PER_MM = 8.0
-    /** Ancho del cabezal: 96 puntos = 12 mm, a lo ancho de la etiqueta de 14 mm. */
-    const val HEAD_PX = 96
-    /** Largo de la etiqueta T14×50: 50 mm = 400 puntos. */
-    const val LABEL_PX = 400
-
-    private const val PARAMS_TEXT_PX = 9
-    private const val GAP_PX = 3
+    /** Tamaños pensados a 8 puntos/mm; se escalan con [PrinterProfile.scalePx]. */
+    private const val PARAMS_TEXT_PX_203 = 9
+    private const val GAP_PX_203 = 3
 
     /** Etiqueta lista para imprimir: 96 de ancho × 400 de largo. */
     fun renderForPrinter(p: LabelParams): Bitmap {
@@ -83,10 +82,17 @@ object LabelRenderer {
 
     /** La misma etiqueta acostada (400 × 96), como se lee: para la vista previa. */
     fun renderLandscape(p: LabelParams): Bitmap {
+        // Resolución de la impresora: D110_M 400×96 puntos, D11_H 591×144.
+        val DOTS_PER_MM = p.printer.dotsPerMm
+        val HEAD_PX = p.printer.headPx
+        val LABEL_PX = p.printer.labelPx
+        val PARAMS_TEXT_PX = p.printer.scalePx(PARAMS_TEXT_PX_203)
+        val GAP_PX = p.printer.scalePx(GAP_PX_203)
+
         val widths = p.widths ?: Code128.moduleWidths(p.payload)
         val totalModules = widths.sum()
         val lengthDots = p.barsLengthMm * DOTS_PER_MM
-        require(lengthDots in 40.0..(LABEL_PX - 8.0)) {
+        require(lengthDots in 5.0 * DOTS_PER_MM..(LABEL_PX - DOTS_PER_MM)) {
             "El largo de barras debe estar entre 5 y 49 mm."
         }
         val moduleDots = lengthDots / totalModules
@@ -102,7 +108,7 @@ object LabelRenderer {
         val paramsPx = if (p.showParams) PARAMS_TEXT_PX else 0
         val total = paramsPx + (if (p.showParams) GAP_PX else 0) + barsPx +
             (if (p.showNumber) GAP_PX else 0) + numberPx
-        require(barsPx >= 8) { "El alto de barras debe ser de al menos 1 mm." }
+        require(barsPx >= DOTS_PER_MM) { "El alto de barras debe ser de al menos 1 mm." }
         require(total <= HEAD_PX) {
             "No cabe en los 12 mm del cabezal: reduce el alto de barras o del número."
         }
