@@ -14,6 +14,7 @@ en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se insta
 - **Conexión rápida**: la impresora se queda conectada 3 minutos después de imprimir; la siguiente sale sin esperar. Botón **SOLTAR** para liberarla antes (y se suelta sola al ir a la app NIIMBOT).
 - **Historial** de impresiones: qué, cuándo, impresora, etiqueta, receta (L/R/C), densidad, y si falló; tocar una la vuelve a imprimir.
 - **Widget** para la pantalla de inicio: batería, rollo, imagen de la última etiqueta impresa con sus parámetros, y botón **REPETIR ÚLTIMA** (abre la ventana IMPRIMIR con vista previa; no imprime a ciegas).
+- **QA** (ver `docs/QA-1.13.md`): un producto dañado ya no borra las listas; girar el teléfono ya no corta la impresión; una etiqueta que sí salió ya no se cuenta como fallida; los códigos demasiado largos avisan en vez de imprimir ilegible; mensajes de error en español; el nombre del PNG viene con el del producto.
 
 ## Cambios de la 1.12
 

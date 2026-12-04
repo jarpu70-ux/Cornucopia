@@ -1036,7 +1036,8 @@ public final class MainActivity extends Activity {
         image.setPadding(dp(8), dp(12), dp(8), dp(12));
         content.addView(image, matchWrap());
 
-        EditText name = textField("");
+        // T1/T1.2/T2: el nombre del archivo ya viene con el del producto (se puede cambiar).
+        EditText name = textField(origin == Origin.HOME || productName == null ? "" : productName);
         name.setHint(origin == Origin.HOME ? "NOMBRE DEL PRODUCTO" : "NOMBRE DEL ARCHIVO");
         content.addView(name);
         final EditText catalogWeight = origin == Origin.HOME
