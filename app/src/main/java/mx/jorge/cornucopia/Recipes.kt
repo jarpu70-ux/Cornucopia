@@ -106,16 +106,22 @@ object Recipes {
 object RollDetector {
     private val SIZE = Regex("""(\d{2})\s*[*xX×]\s*(\d{2,3})""")
 
+    /** Códigos de rollo (chip) ya identificados → largo en mm. */
+    private val KNOWN_BARCODES = mapOf(
+        "01222281" to 40,   // 12×40 que trae la D11_H (186 etiquetas, tipo 1)
+    )
+
     /** Largo en mm, o null si el rollo no se reconoce. */
     fun labelLengthMm(rfid: RfidInfo?): Int? {
         if (rfid == null) return null
+        KNOWN_BARCODES[rfid.barcode.trim()]?.let { return it }
         SIZE.find(rfid.barcode)?.let { m ->
             val len = m.groupValues[2].toIntOrNull()
             if (len != null && len in 20..100) return len
         }
         return when (rfid.totalLabels) {
             125 -> 50   // T14*50-125
-            160 -> 40   // 12×40, 160 etiquetas (rollo que trae la D11_H)
+            160, 186 -> 40   // 12×40 (el de la D11_H reporta 186 en el chip)
             else -> null
         }
     }
