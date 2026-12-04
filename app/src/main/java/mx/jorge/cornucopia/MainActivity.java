@@ -1036,9 +1036,8 @@ public final class MainActivity extends Activity {
 
         // CODE 128: D1 (probada con el lector difícil). EAN/UPC: D2, porque con D1
         // las barras pueden salir demasiado delgadas.
-        // D110_M: EAN/UPC con D2. D11_H (300 dpi): D1 para todo, probado con el lector.
-        boolean recommendD2 = kind != BarcodeKind.CODE128
-                && PrintSettings.printer(this) == PrinterProfile.D110_M;
+        // Densidad sugerida: la de la receta (impresora × etiqueta × código).
+        boolean recommendD2 = Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128) == 2;
         row.addView(densityButton("D1", dialog, spec, new int[]{1},
                 recommendD2 ? primaryButton("D1") : accentButton("D1\nSUGERIDA")));
         row.addView(densityButton("D2", dialog, spec, new int[]{2},

@@ -1,8 +1,15 @@
-# Cornucopia 1.8
+# Cornucopia 1.9
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.9
+
+- **Largo de etiqueta automático**: al conectar se lee el chip del rollo (125 etiquetas = 14×50, 160 = 12×40, o el tamaño escrito en su código) y cada etiqueta se dibuja a ese largo. En Calibración se puede fijar a mano (AUTO / 40 / 50 mm).
+- **Recetas por impresora × etiqueta × código** para el botón IMPRIMIR (largo, engrosado, corrimiento y densidad sugerida). De fábrica: 50 mm → CODE 128 L47, EAN L38; 40 mm → CODE 128 L38, EAN L36.
+- **Calibración**: selectores de etiqueta y de código (CODE 128 / EAN-13), línea "IMPRIMIR USA…", y botones **APLICAR A IMPRIMIR** y **RESTABLECER**.
+- La tarjeta de la pantalla principal muestra la etiqueta detectada y lo que trae el chip del rollo.
 
 ## Cambios de la 1.8
 

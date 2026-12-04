@@ -69,13 +69,6 @@ class DirectPrinter(context: Context) {
     }
 
     /**
-     * 1.6: sin engrosado en ninguna densidad. El R-0.05 de la 1.3–1.5 dejaba algunos
-     * espacios de 1 módulo con una sola columna blanca y a veces se cerraban al imprimir.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun reductionFor(spec: DirectLabels.Spec, density: Int): Double = 0.0
-
-    /**
      * Registro: guarda en la galería la imagen exacta que se manda a la impresora
      * (ampliada ×4 sin suavizar, para ver cada punto) con densidad, corrimiento y fecha
      * en el nombre. Si falla, no detiene la impresión.
@@ -90,8 +83,9 @@ class DirectPrinter(context: Context) {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val code = params.text.orEmpty().filter { it.isLetterOrDigit() }.take(24)
             val name = String.format(
-                Locale.US, "IMP_%s_%s_%s_D%d_R%s_C%s_v1.7.png",
-                stamp, code, params.printer.name, params.density,
+                Locale.US, "IMP_%s_%s_%s_ET%s_L%s_D%d_R%s_C%s_v1.9.png",
+                stamp, code, params.printer.name, LabelParams.trim(params.labelMm),
+                LabelParams.trim(params.barsLengthMm), params.density,
                 LabelParams.trim(params.reductionMm), LabelParams.trim(params.offsetMm)
             )
             val values = ContentValues().apply {
@@ -134,24 +128,33 @@ class DirectPrinter(context: Context) {
         scope.cancel()
     }
 
-    private fun params(spec: DirectLabels.Spec, id: Int, density: Int) = LabelParams(
-        id = id,
-        payload = spec.text,
-        density = density,
-        barsLengthMm = spec.lengthMm,
-        barsHeightMm = spec.heightMm,
-        reductionMm = reductionFor(spec, density),
-        dither = true,
-        showNumber = true,
-        numberHeightMm = 1.0,
-        showParams = false,
-        widths = spec.widths,
-        text = spec.text,
-        offsetMm = PrintSettings.offsetMm(appContext),
-        printer = PrintSettings.printer(appContext),
-        autoOffset = true,
-        // EAN/UPC: igual que en la 1.3/1.4 (sin guarda nítida ni espacios protegidos).
-        crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
-        protectSpaces = spec.code128,
-    )
+    /**
+     * Etiqueta del botón IMPRIMIR. El largo, el engrosado y el corrimiento salen de la
+     * receta (impresora × largo de etiqueta × código); al conectar se vuelven a calcular
+     * con la impresora y el rollo detectados.
+     */
+    private fun params(spec: DirectLabels.Spec, id: Int, density: Int): LabelParams {
+        val base = LabelParams(
+            id = id,
+            payload = spec.text,
+            density = density,
+            barsLengthMm = spec.lengthMm,
+            barsHeightMm = spec.heightMm,
+            reductionMm = 0.0,
+            dither = true,
+            showNumber = true,
+            numberHeightMm = 1.0,
+            showParams = false,
+            widths = spec.widths,
+            text = spec.text,
+            // EAN/UPC: igual que en la 1.3/1.4 (sin guarda nítida ni espacios protegidos).
+            crispTailElements = if (spec.code128) CODE128_STOP_ELEMENTS else 0,
+            protectSpaces = spec.code128,
+            symbology = if (spec.code128) Symbology.CODE128 else Symbology.EAN,
+            autoRecipe = true,
+        )
+        return Recipes.applyTo(
+            appContext, base, PrintSettings.printer(appContext), PrintSettings.effectiveLabelMm(appContext)
+        )
+    }
 }

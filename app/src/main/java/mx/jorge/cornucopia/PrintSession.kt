@@ -35,14 +35,20 @@ class PrintSession(private val context: Context, private val scope: CoroutineSco
                     "La impresora conectada es ${info.modelName}; se requiere una NIIMBOT D110_M o D11_H."
                 )
             PrintSettings.setPrinter(context, profile)
-            PrinterStatusStore.refresh(context, active, profile, info.battery)
-            listener.onStatus("Conectada: ${profile.displayName} · batería ${info.battery} · firmware ${info.softVersion}")
+            val detected = PrinterStatusStore.refresh(context, active, profile, info.battery)
+            val labelMm = PrintSettings.effectiveLabelMm(context)
+            listener.onStatus(
+                "Conectada: ${profile.displayName} · etiqueta $labelMm mm" +
+                    (if (detected != null) " (detectada)" else "") +
+                    " · batería ${info.battery} · firmware ${info.softVersion}"
+            )
 
             jobs.forEachIndexed { index, original ->
-                val job = original.copy(
-                    printer = profile,
-                    offsetMm = if (original.autoOffset) PrintSettings.offsetMm(context, profile) else original.offsetMm,
-                )
+                val job = when {
+                    original.autoRecipe -> Recipes.applyTo(context, original, profile, labelMm)
+                    original.autoLabel -> original.copy(printer = profile, labelMm = labelMm.toDouble())
+                    else -> original.copy(printer = profile)
+                }
                 listener.onStatus("Imprimiendo ${index + 1} de ${jobs.size}: ${job.summary()}")
                 val bitmap = LabelRenderer.renderForPrinter(job)
                 try {

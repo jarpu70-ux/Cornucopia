@@ -20,9 +20,15 @@ import java.util.Locale
 object PrinterStatusStore {
     private const val PREFS = "cornucopia_printer_status"
 
-    /** Lee batería y rollo con una impresora ya conectada y lo guarda. No lanza errores. */
-    suspend fun refresh(context: Context, printer: NiimbotPrinter, profile: PrinterProfile, battery: Int) {
+    /**
+     * Lee batería y rollo con una impresora ya conectada y lo guarda. No lanza errores.
+     * Devuelve el largo de etiqueta detectado por el chip (o null) y lo guarda en
+     * [PrintSettings] para el modo AUTO.
+     */
+    suspend fun refresh(context: Context, printer: NiimbotPrinter, profile: PrinterProfile, battery: Int): Int? {
         val rfid = runCatching { printer.readRfid() }.getOrNull()
+        val detected = RollDetector.labelLengthMm(rfid)
+        if (detected != null) PrintSettings.setDetectedLabelMm(context, detected)
         val edit = prefs(context).edit()
             .putString("printer", profile.displayName)
             .putInt("battery", battery)
@@ -32,7 +38,12 @@ object PrinterStatusStore {
         } else {
             edit.remove("total").remove("used")
         }
+        // Lo que trae el chip, para reconocer rollos nuevos.
+        if (rfid != null) edit.putString("chip", "${rfid.barcode} · ${rfid.totalLabels} · tipo ${rfid.type}")
+        else edit.putString("chip", "sin chip")
+        if (detected != null) edit.putInt("detected", detected) else edit.remove("detected")
         edit.apply()
+        return detected
     }
 
     @JvmStatic
@@ -54,7 +65,12 @@ object PrinterStatusStore {
             "ROLLO: SIN DATO"
         }
         val time = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(p.getLong("time", 0)))
-        return "$name\nBATERÍA: $battery · $roll\nACTUALIZADO: $time"
+        val mode = PrintSettings.labelMode(context)
+        val label = if (mode != PrintSettings.LABEL_AUTO) "ETIQUETA: $mode MM (FIJA)"
+            else if (p.contains("detected")) "ETIQUETA: ${p.getInt("detected", 50)} MM (DETECTADA)"
+            else "ETIQUETA: ${PrintSettings.effectiveLabelMm(context)} MM (NO SE RECONOCIÓ EL ROLLO)"
+        val chip = p.getString("chip", null)?.let { "\nCHIP: ${it.uppercase(Locale.ROOT)}" } ?: ""
+        return "$name\nBATERÍA: $battery · $roll\n$label$chip\nACTUALIZADO: $time"
     }
 
     /** 0..1 del rollo restante, o -1 si no hay dato. */

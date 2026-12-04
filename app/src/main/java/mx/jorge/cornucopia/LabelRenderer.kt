@@ -41,13 +41,20 @@ data class LabelParams(
     val protectSpaces: Boolean = false,
     /** Impresora para la que se dibuja (resolución y ancho de cabezal). */
     val printer: PrinterProfile = PrinterProfile.D110_M,
-    /** true = el corrimiento se toma de los ajustes de la impresora que se conecte. */
-    val autoOffset: Boolean = false,
+    /** Largo de la etiqueta en mm (rollo 14×50 = 50, 12×40 = 40). */
+    val labelMm: Double = 50.0,
+    /** Familia del código, para elegir la receta. */
+    val symbology: Symbology = Symbology.CODE128,
+    /** true = botón IMPRIMIR: largo, engrosado y corrimiento salen de la receta al conectar. */
+    val autoRecipe: Boolean = false,
+    /** true = el largo de etiqueta se toma del rollo detectado al conectar. */
+    val autoLabel: Boolean = false,
 ) {
     fun summary(): String = String.format(
-        Locale.US, "#%d D%d L%s R%s %s", id, density,
-        trim(barsLengthMm), trim(reductionMm), if (dither) "ASE" else "LISO"
-    ) + if (offsetMm == 0.0) "" else " C" + (if (offsetMm > 0) "+" else "") + trim(offsetMm)
+        Locale.US, "#%d %sD%d L%s R%s %s", id, if (symbology == Symbology.EAN) "EAN " else "",
+        density, trim(barsLengthMm), trim(reductionMm), if (dither) "ASE" else "LISO"
+    ) + (if (offsetMm == 0.0) "" else " C" + (if (offsetMm > 0) "+" else "") + trim(offsetMm)) +
+        (if (labelMm == 50.0) "" else " ET" + trim(labelMm))
 
     companion object {
         fun trim(value: Double): String {
@@ -85,7 +92,7 @@ object LabelRenderer {
         // Resolución de la impresora: D110_M 400×96 puntos, D11_H 591×144.
         val DOTS_PER_MM = p.printer.dotsPerMm
         val HEAD_PX = p.printer.headPx
-        val LABEL_PX = p.printer.labelPx
+        val LABEL_PX = p.printer.labelPx(p.labelMm)
         val PARAMS_TEXT_PX = p.printer.scalePx(PARAMS_TEXT_PX_203)
         val GAP_PX = p.printer.scalePx(GAP_PX_203)
 
@@ -93,7 +100,7 @@ object LabelRenderer {
         val totalModules = widths.sum()
         val lengthDots = p.barsLengthMm * DOTS_PER_MM
         require(lengthDots in 5.0 * DOTS_PER_MM..(LABEL_PX - DOTS_PER_MM)) {
-            "El largo de barras debe estar entre 5 y 49 mm."
+            "El largo de barras debe estar entre 5 y ${LabelParams.trim(p.labelMm - 1)} mm (etiqueta de ${LabelParams.trim(p.labelMm)} mm)."
         }
         val moduleDots = lengthDots / totalModules
         val reductionDots = p.reductionMm * DOTS_PER_MM

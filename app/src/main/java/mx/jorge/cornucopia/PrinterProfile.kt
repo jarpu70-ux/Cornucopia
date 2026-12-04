@@ -8,7 +8,7 @@ package mx.jorge.cornucopia
  *   comunidad, printers.niim.blue). Misma familia de protocolo; trae calibración
  *   automática de la etiqueta, por eso su corrimiento inicial es 0.
  *
- * El largo de la etiqueta es siempre 50 mm (rollo T14×50).
+ * El largo de la etiqueta (40 o 50 mm) viene de LabelParams.labelMm.
  */
 enum class PrinterProfile(
     val modelId: Int,
@@ -20,8 +20,8 @@ enum class PrinterProfile(
     D110_M(2320, "NIIMBOT D110_M", 8.0, 96, 0.8),
     D11_H(528, "NIIMBOT D11_H", 300.0 / 25.4, 144, 0.0);
 
-    /** Largo de la etiqueta T14×50 en puntos de esta impresora. */
-    val labelPx: Int get() = Math.round(LABEL_MM * dotsPerMm).toInt()
+    /** Largo de la etiqueta en puntos de esta impresora. */
+    fun labelPx(labelMm: Double = LABEL_MM): Int = Math.round(labelMm * dotsPerMm).toInt()
 
     /** Convierte un tamaño pensado a 8 puntos/mm (D110_M) a esta impresora. */
     fun scalePx(px203: Int): Int = Math.max(1, Math.round(px203 * dotsPerMm / 8.0).toInt())

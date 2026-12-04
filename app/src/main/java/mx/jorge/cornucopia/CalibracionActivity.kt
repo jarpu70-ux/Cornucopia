@@ -43,9 +43,14 @@ class CalibracionActivity : Activity() {
     private lateinit var lengthsField: EditText
     private lateinit var reductionsField: EditText
     private lateinit var offsetsField: EditText
-    private lateinit var printOffsetField: EditText
-    /** Impresora a la que pertenece el corrimiento mostrado en [printOffsetField]. */
-    private var offsetFieldPrinter: PrinterProfile = PrinterProfile.D110_M
+    private lateinit var headerText: TextView
+    private lateinit var recipeText: TextView
+    private val labelButtons = LinkedHashMap<Int, Button>()
+    private val symButtons = LinkedHashMap<Symbology, Button>()
+    private var symbology = Symbology.CODE128
+    /** Código de prueba guardado por familia, para no perderlo al cambiar de selector. */
+    private val codes = HashMap<Symbology, String>()
+    private var formReady = false
     private lateinit var heightField: EditText
     private lateinit var numberHeightField: EditText
     private val densityBoxes = ArrayList<CheckBox>()
@@ -72,13 +77,14 @@ class CalibracionActivity : Activity() {
         window.navigationBarColor = brownDark
         setContentView(buildUi())
         restoreForm()
+        refreshHeader()
         refreshPreview()
         refreshHistory()
     }
 
     override fun onPause() {
         super.onPause()
-        if (::printOffsetField.isInitialized) saveForm()
+        if (formReady) saveForm()
     }
 
     override fun onDestroy() {
@@ -101,14 +107,43 @@ class CalibracionActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(brownDark)
         })
-        root.addView(TextView(this).apply {
-            text = "Calibración de impresión directa · ${PrintSettings.printer(this@CalibracionActivity).displayName} · T14×50\n(se detecta sola al imprimir: D110_M o D11_H)"
+        headerText = TextView(this).apply {
             textSize = 13f
             setTextColor(ink)
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(8))
+        }
+        root.addView(headerText)
+
+        // Selectores: largo de etiqueta y familia de código.
+        root.addView(label("ETIQUETA"))
+        root.addView(selectorRow(
+            listOf(PrintSettings.LABEL_AUTO to "AUTO", 40 to "40 MM", 50 to "50 MM"), labelButtons
+        ) { mode ->
+            PrintSettings.setLabelMode(this, mode)
+            onSelectorChanged()
+        })
+        root.addView(label("CÓDIGO A CALIBRAR"))
+        root.addView(selectorRow(
+            listOf(Symbology.CODE128 to "CODE 128", Symbology.EAN to "EAN-13"), symButtons
+        ) { sym ->
+            codes[symbology] = codeField.text.toString()
+            symbology = sym
+            codeField.setText(codes[sym] ?: defaultCode(sym))
+            onSelectorChanged()
         })
 
-        codeField = field(root, "CÓDIGO", InputType.TYPE_CLASS_NUMBER, "2503524008490007320")
+        recipeText = TextView(this).apply {
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(brownDark)
+            background = rounded(Color.parseColor("#FFF7EA"), Color.parseColor("#E3CBA6"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        root.addView(recipeText, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        codeField = field(root, "CÓDIGO", InputType.TYPE_CLASS_NUMBER, defaultCode(Symbology.CODE128))
 
         root.addView(label("DENSIDADES"))
         val densities = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -159,15 +194,23 @@ class CalibracionActivity : Activity() {
         }
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        offsetFieldPrinter = PrintSettings.printer(this)
-        printOffsetField = field(
-            root, "CORRIMIENTO QUE USA EL BOTÓN IMPRIMIR · ${offsetFieldPrinter.name} (MM)",
-            InputType.TYPE_CLASS_TEXT, LabelParams.trim(PrintSettings.offsetMm(this, offsetFieldPrinter)),
-            "Positivo = a la derecha. Se guarda al salir."
-        )
-
         printButton = button("IMPRIMIR", brown) { onPrintClicked() }
         root.addView(printButton, buttonParams(top = 16))
+
+        root.addView(TextView(this).apply {
+            text = "Cuando una prueba lea bien, deja un solo valor en largo, reducción y corrimiento, " +
+                "marca una sola densidad y toca APLICAR: el botón IMPRIMIR de los productos usará esa receta " +
+                "para esta impresora, este largo de etiqueta y este código."
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val recipeButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        recipeButtons.addView(button("APLICAR A IMPRIMIR", Color.parseColor("#C4501A")) { applyRecipe() },
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
+        recipeButtons.addView(button("RESTABLECER", Color.parseColor("#8A6A52")) { confirmResetRecipe() },
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
+        root.addView(recipeButtons)
 
         statusText = TextView(this).apply {
             textSize = 14f
@@ -225,6 +268,112 @@ class CalibracionActivity : Activity() {
             setBackgroundColor(cream)
             addView(root)
         }
+    }
+
+    private fun <T> selectorRow(options: List<Pair<T, String>>, store: MutableMap<T, Button>, onPick: (T) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        options.forEachIndexed { i, (value, text) ->
+            val b = button(text, brown) { onPick(value) }
+            b.textSize = 13f
+            store[value] = b
+            row.addView(b, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                if (i > 0) leftMargin = dp(4)
+                if (i < options.size - 1) rightMargin = dp(4)
+            })
+        }
+        return row
+    }
+
+    private fun paintSelectors() {
+        val mode = PrintSettings.labelMode(this)
+        labelButtons.forEach { (value, b) -> b.background = selectorBg(value == mode) }
+        symButtons.forEach { (value, b) -> b.background = selectorBg(value == symbology) }
+        labelButtons.forEach { (value, b) -> b.setTextColor(if (value == mode) Color.WHITE else brownDark) }
+        symButtons.forEach { (value, b) -> b.setTextColor(if (value == symbology) Color.WHITE else brownDark) }
+    }
+
+    private fun selectorBg(active: Boolean) =
+        if (active) rounded(Color.parseColor("#E8711F"), Color.parseColor("#B24414"))
+        else rounded(Color.parseColor("#FFFAF1"), Color.parseColor("#CDB592"))
+
+    private fun defaultCode(sym: Symbology) =
+        if (sym == Symbology.EAN) "0201088030402" else "2503524008490007320"
+
+    private fun currentPrinter() = PrintSettings.printer(this)
+    private fun currentLabelMm() = PrintSettings.effectiveLabelMm(this)
+
+    /** Al cambiar etiqueta o código: carga en los campos la receta de esa combinación. */
+    private fun onSelectorChanged() {
+        loadRecipeIntoFields()
+        refreshHeader()
+        refreshPreview()
+    }
+
+    private fun loadRecipeIntoFields() {
+        val r = Recipes.get(this, currentPrinter(), currentLabelMm(), symbology)
+        lengthsField.setText(LabelParams.trim(r.lengthMm))
+        reductionsField.setText(LabelParams.trim(r.reductionMm))
+        offsetsField.setText(LabelParams.trim(r.offsetMm))
+        densityBoxes.forEachIndexed { i, box -> box.isChecked = i + 1 == r.density }
+    }
+
+    private fun refreshHeader() {
+        val printer = currentPrinter()
+        val mode = PrintSettings.labelMode(this)
+        val labelMm = currentLabelMm()
+        val labelText = if (mode == PrintSettings.LABEL_AUTO) {
+            if (PrintSettings.detectedLabelMm(this) != null) "$labelMm mm (detectada por el chip)"
+            else "$labelMm mm (aún sin detectar; se detecta al imprimir)"
+        } else "$labelMm mm (fija)"
+        headerText.text = "Calibración de impresión directa · ${printer.displayName}\nEtiqueta: $labelText"
+        val r = Recipes.get(this, printer, labelMm, symbology)
+        val origin = if (Recipes.isCustom(this, printer, labelMm, symbology)) "ajustada" else "de fábrica"
+        recipeText.text = "IMPRIMIR USA: ${printer.name} · $labelMm MM · ${symbology.label}\n→ ${r.describe()} ($origin)"
+        paintSelectors()
+    }
+
+    private fun applyRecipe() {
+        try {
+            val lengths = parseList(lengthsField, "largo de barras")
+            val reductions = parseList(reductionsField, "reducción de barras")
+            val offsets = parseList(offsetsField, "corrimiento")
+            val densities = densityBoxes.mapIndexedNotNull { i, box -> if (box.isChecked) i + 1 else null }
+            require(lengths.size == 1 && reductions.size == 1 && offsets.size == 1) {
+                "Para APLICAR deja un solo valor en largo, reducción y corrimiento."
+            }
+            require(densities.size == 1) { "Para APLICAR marca una sola densidad." }
+            val printer = currentPrinter()
+            val labelMm = currentLabelMm()
+            val recipe = Recipe(lengths[0], reductions[0], offsets[0], densities[0])
+            // Valida que quepa antes de guardar.
+            LabelRenderer.renderLandscape(
+                buildJobs(1).first().copy(
+                    barsLengthMm = recipe.lengthMm, reductionMm = recipe.reductionMm,
+                    offsetMm = recipe.offsetMm, density = recipe.density,
+                )
+            ).recycle()
+            Recipes.save(this, printer, labelMm, symbology, recipe)
+            refreshHeader()
+            statusText.text = "Listo: IMPRIMIR usará ${recipe.describe()} con ${printer.name}, etiqueta de $labelMm mm y ${symbology.label}."
+        } catch (e: Exception) {
+            statusText.text = e.message ?: "Revisa los valores."
+        }
+    }
+
+    private fun confirmResetRecipe() {
+        val printer = currentPrinter()
+        val labelMm = currentLabelMm()
+        val factory = Recipes.factory(printer, labelMm, symbology)
+        AlertDialog.Builder(this)
+            .setTitle("RESTABLECER")
+            .setMessage("¿Regresar la receta de ${printer.name} · $labelMm mm · ${symbology.label} a la de fábrica (${factory.describe()})?")
+            .setPositiveButton("RESTABLECER") { _, _ ->
+                Recipes.reset(this, printer, labelMm, symbology)
+                onSelectorChanged()
+                statusText.text = "Receta restablecida: ${Recipes.get(this, printer, labelMm, symbology).describe()}."
+            }
+            .setNegativeButton("CANCELAR", null)
+            .show()
     }
 
     private fun label(text: String) = TextView(this).apply {
@@ -290,8 +439,16 @@ class CalibracionActivity : Activity() {
 
     /** Todas las combinaciones pedidas: largo × reducción × densidad. */
     private fun buildJobs(firstId: Int): List<LabelParams> {
-        val code = codeField.text.toString().trim()
+        var code = codeField.text.toString().trim()
         require(code.isNotEmpty() && code.all { it in '0'..'9' }) { "El código debe tener solo dígitos." }
+        var eanSpec: DirectLabels.Spec? = null
+        if (symbology == Symbology.EAN) {
+            require(code.length == 12 || code.length == 13) { "El EAN-13 lleva 12 o 13 cifras." }
+            if (code.length == 12) code = Ean13Codec.appendCheckDigit(code)
+            eanSpec = DirectLabels.forBarcode(code, code, BarcodeKind.EAN13, false)
+        }
+        val auto = PrintSettings.labelMode(this) == PrintSettings.LABEL_AUTO
+        val labelMm = currentLabelMm().toDouble()
         val densities = densityBoxes.mapIndexedNotNull { i, box -> if (box.isChecked) i + 1 else null }
         require(densities.isNotEmpty()) { "Elige al menos una densidad." }
         val lengths = parseList(lengthsField, "largo de barras")
@@ -311,6 +468,11 @@ class CalibracionActivity : Activity() {
                     numberHeightMm = numberHeight, showParams = paramsBox.isChecked,
                     offsetMm = offset,
                     printer = PrintSettings.printer(this),
+                    labelMm = labelMm,
+                    autoLabel = auto,
+                    symbology = symbology,
+                    widths = eanSpec?.widths,
+                    text = eanSpec?.text,
                 )
             )
         }
@@ -416,6 +578,7 @@ class CalibracionActivity : Activity() {
                 log("ERROR " + PrintSession.technicalDetail(e))
             } finally {
                 printButton.isEnabled = true
+                refreshHeader()
                 refreshPreview()
             }
         }
@@ -516,13 +679,20 @@ class CalibracionActivity : Activity() {
             .putBoolean("number", numberBox.isChecked)
             .putBoolean("params", paramsBox.isChecked)
             .apply()
-        printOffsetField.text.toString().trim().replace(',', '.').toDoubleOrNull()
-            ?.let { PrintSettings.setOffsetMm(this, offsetFieldPrinter, it) }
+        codes[symbology] = codeField.text.toString()
+        getSharedPreferences(FORM_PREFS, MODE_PRIVATE).edit()
+            .putString("sym", symbology.name)
+            .putString("code_CODE128", codes[Symbology.CODE128])
+            .putString("code_EAN", codes[Symbology.EAN])
+            .apply()
     }
 
     private fun restoreForm() {
         val p = getSharedPreferences(FORM_PREFS, MODE_PRIVATE)
-        p.getString("code", null)?.let { codeField.setText(it) }
+        symbology = runCatching { Symbology.valueOf(p.getString("sym", "CODE128")!!) }.getOrDefault(Symbology.CODE128)
+        p.getString("code_CODE128", null)?.let { codes[Symbology.CODE128] = it }
+        p.getString("code_EAN", null)?.let { codes[Symbology.EAN] = it }
+        codeField.setText(codes[symbology] ?: p.getString("code", null) ?: defaultCode(symbology))
         p.getString("lengths", null)?.let { lengthsField.setText(it) }
         p.getString("reductions", null)?.let { reductionsField.setText(it) }
         p.getString("offsets", null)?.let { offsetsField.setText(it) }
@@ -533,6 +703,7 @@ class CalibracionActivity : Activity() {
         ditherBox.isChecked = p.getBoolean("dither", true)
         numberBox.isChecked = p.getBoolean("number", true)
         paramsBox.isChecked = p.getBoolean("params", true)
+        formReady = true
     }
 
     private companion object {
