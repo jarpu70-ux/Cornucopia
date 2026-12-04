@@ -110,6 +110,26 @@ class DirectPrinter(context: Context) {
         }
     }
 
+    /** Conecta solo para leer batería y rollo. [done] recibe null si salió bien, o el error. */
+    fun refreshStatus(done: StatusCallback) {
+        if (isBusy) return
+        job = scope.launch {
+            try {
+                PrintSession(appContext, scope).readStatus(object : PrintSession.Listener {
+                    override fun onStatus(message: String) {}
+                    override fun onPrinted(params: LabelParams) {}
+                })
+                done.onFinished(null)
+            } catch (e: Exception) {
+                done.onFinished(PrintSession.friendlyMessage(e))
+            }
+        }
+    }
+
+    fun interface StatusCallback {
+        fun onFinished(error: String?)
+    }
+
     fun release() {
         scope.cancel()
     }

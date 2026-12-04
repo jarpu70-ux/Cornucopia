@@ -1,8 +1,13 @@
-# Cornucopia 1.7
+# Cornucopia 1.8
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.8
+
+- **Estado de la impresora en la pantalla principal**: modelo, batería y etiquetas restantes del rollo (chip RFID de los rollos originales), con barra de progreso. Se actualiza al imprimir o con **ACTUALIZAR IMPRESORA**.
+- **Densidad sugerida con la D11_H**: D1 para todos los códigos (CODE 128 y EAN/UPC). Con la D110_M sigue D1 para CODE 128 y D2 para EAN/UPC.
 
 ## Cambios de la 1.7
 

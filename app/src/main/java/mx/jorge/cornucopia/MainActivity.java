@@ -127,6 +127,8 @@ public final class MainActivity extends Activity {
         intro.setGravity(Gravity.CENTER);
         content.addView(intro);
 
+        addPrinterStatusCard(content);
+
         Button t1 = primaryButton("T1 · CODE 128");
         t1.setOnClickListener(v -> showT1Products(catalog.getT1()));
         content.addView(t1);
@@ -697,6 +699,48 @@ public final class MainActivity extends Activity {
         setScreen(content);
     }
 
+    /** Tarjeta con batería y etiquetas restantes de la última impresora conectada. */
+    private void addPrinterStatusCard(LinearLayout content) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.field_metal);
+        LinearLayout.LayoutParams cardParams = matchWrap();
+        cardParams.setMargins(0, dp(10), 0, dp(8));
+        content.addView(card, cardParams);
+
+        TextView status = body(PrinterStatusStore.describe(this));
+        status.setTextSize(13f);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setTextColor(Color.rgb(58, 36, 21));
+        status.setPadding(0, 0, 0, 0);
+        card.addView(status);
+
+        double fraction = PrinterStatusStore.rollFraction(this);
+        if (fraction >= 0) {
+            android.widget.ProgressBar bar = new android.widget.ProgressBar(
+                    this, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgress((int) Math.round(fraction * 100));
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(
+                    fraction < 0.15 ? Color.rgb(196, 80, 26) : Color.rgb(232, 113, 31)));
+            LinearLayout.LayoutParams barParams = matchWrap();
+            barParams.setMargins(0, dp(6), 0, 0);
+            card.addView(bar, barParams);
+        }
+
+        Button refresh = secondaryButton("Actualizar impresora");
+        refresh.setTextSize(13f);
+        refresh.setOnClickListener(v -> withBluetoothPermission(() -> {
+            refresh.setEnabled(false);
+            refresh.setText("CONECTANDO…");
+            directPrinter.refreshStatus(error -> {
+                if (currentBackAction == null) showHome();
+                if (error != null) showAlert("No se pudo leer la impresora", error);
+            });
+        }));
+        card.addView(refresh);
+    }
+
     private void showScannedCatalog() {
         currentBackAction = this::showHome;
         LinearLayout content = screen("Catálogo");
@@ -992,7 +1036,9 @@ public final class MainActivity extends Activity {
 
         // CODE 128: D1 (probada con el lector difícil). EAN/UPC: D2, porque con D1
         // las barras pueden salir demasiado delgadas.
-        boolean recommendD2 = kind != BarcodeKind.CODE128;
+        // D110_M: EAN/UPC con D2. D11_H (300 dpi): D1 para todo, probado con el lector.
+        boolean recommendD2 = kind != BarcodeKind.CODE128
+                && PrintSettings.printer(this) == PrinterProfile.D110_M;
         row.addView(densityButton("D1", dialog, spec, new int[]{1},
                 recommendD2 ? primaryButton("D1") : accentButton("D1\nSUGERIDA")));
         row.addView(densityButton("D2", dialog, spec, new int[]{2},
