@@ -29,17 +29,19 @@ object PrintLog {
     private const val LAST_IMAGE = "last_label.png"
 
     /** Lo necesario para volver a imprimir un producto. */
-    class Request(
+    class Request @JvmOverloads constructor(
         @JvmField val name: String,
         @JvmField val payload: String,
         @JvmField val displayCode: String,
         @JvmField val kind: BarcodeKind,
         @JvmField val t12: Boolean,
         @JvmField val densities: IntArray,
+        /** true = imprimir con el patrón de la etiqueta original (T3: Start C … Code B). */
+        @JvmField val original: Boolean = false,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("name", name).put("payload", payload).put("displayCode", displayCode)
-            .put("kind", kind.name).put("t12", t12)
+            .put("kind", kind.name).put("t12", t12).put("original", original)
             .put("densities", JSONArray().apply { densities.forEach { put(it) } })
 
         fun densitiesText(): String = densities.joinToString(" & ") { "D$it" }
@@ -54,6 +56,7 @@ object PrintLog {
                     BarcodeKind.valueOf(o.optString("kind", "CODE128")),
                     o.optBoolean("t12", false),
                     IntArray(arr.length()) { arr.getInt(it).coerceIn(1, 5) },
+                    o.optBoolean("original", false),
                 )
             }.getOrNull()
         }

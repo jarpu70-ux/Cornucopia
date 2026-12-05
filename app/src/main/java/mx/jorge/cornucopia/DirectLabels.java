@@ -52,13 +52,24 @@ public final class DirectLabels {
      */
     public static Spec forBarcode(String payload, String displayCode, BarcodeKind kind, boolean t12)
             throws Exception {
+        return forBarcode(payload, displayCode, kind, t12, false);
+    }
+
+    /**
+     * @param original true = mismas barras que la etiqueta original de T3: Start C, pares,
+     *                 Code B y el último dígito (patrón de Code128Codec.encodeT12Digits).
+     */
+    public static Spec forBarcode(String payload, String displayCode, BarcodeKind kind, boolean t12,
+                                  boolean original) throws Exception {
         switch (kind) {
             case CODE128: {
                 // T1.2 se imprime con el CODE 128 normal (el de Calibración): el lector entrega
                 // los mismos dígitos, pero el patrón T1.2 tiene muchas más barras de 1 módulo
                 // (20 contra 13 en 2503524009690011701) y sale más frágil en la D110_M.
                 // El PNG y la impresión con NIIMBOT siguen usando el patrón T1.2 original.
-                Code128Codec.Encoded encoded = Code128Codec.encode(payload);
+                Code128Codec.Encoded encoded = original
+                        ? Code128Codec.encodeT12Digits(payload)
+                        : Code128Codec.encode(payload);
                 String verified = Code128Codec.decodeAndValidate(encoded.symbols);
                 if (!payload.equals(verified)) {
                     throw new IllegalStateException("El contenido verificado no coincide.");

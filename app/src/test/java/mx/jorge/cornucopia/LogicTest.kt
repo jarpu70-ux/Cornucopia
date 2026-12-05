@@ -117,6 +117,9 @@ class LogicTest {
         // El PNG usa el patrón de las etiquetas originales: Start C, 7 pares, Code B, dígito.
         val enc = Code128Codec.encodeT12Digits("023090000037084")
         assertEquals(listOf(105, 2, 30, 90, 0, 0, 37, 8, 100, 20, 47, 106), enc.symbols.toList())
+        // La impresión directa de T3 usa exactamente esas barras.
+        val spec = DirectLabels.forBarcode("023090000037084", "023090000037084", BarcodeKind.CODE128, false, true)
+        assertEquals(listOf(105, 2, 30, 90, 0, 0, 37, 8, 100, 20, 47, 106), symbolsFromWidths(spec.widths))
     }
 
     @Test

@@ -247,7 +247,7 @@ public final class MainActivity extends Activity {
             toast("Todavía no hay una impresión para repetir.");
             return;
         }
-        showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12,
+        showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12, last.original,
                 upper(last.name.isEmpty() ? last.displayCode : last.name), last.densities);
     }
 
@@ -274,7 +274,7 @@ public final class MainActivity extends Activity {
                     item.setEnabled(false);
                 } else {
                     item.setOnClickListener(v -> showPrintDialog(r.name, r.payload, r.displayCode, r.kind,
-                            r.t12, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities));
+                            r.t12, r.original, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities));
                 }
             }
             Button clear = secondaryButton("Borrar historial");
@@ -1205,7 +1205,8 @@ public final class MainActivity extends Activity {
 
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> showPrintDialog(productName == null ? "" : productName,
-                payload, displayCode, kind, origin == Origin.T12, upper(displayCode), null));
+                payload, displayCode, kind, origin == Origin.T12, origin == Origin.T3,
+                upper(displayCode), null));
         content.addView(direct);
 
         Button print = accentButton("Imprimir en NIIMBOT");
@@ -1633,7 +1634,7 @@ public final class MainActivity extends Activity {
             String subtitle = weightValue.isEmpty()
                     ? upper(item.name)
                     : upper(item.name) + " · " + weightValue + " KG";
-            showPrintDialog(item.name, item.payload, item.payload, kind, false, subtitle, null);
+            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, subtitle, null);
         });
         content.addView(direct);
 
@@ -1676,12 +1677,12 @@ public final class MainActivity extends Activity {
      * no es null, añade un botón REPETIR con esas densidades.
      */
     private void showPrintDialog(String name, String payload, String displayCode, BarcodeKind kind,
-                                 boolean t12, String subtitle, int[] repeatDensities) {
+                                 boolean t12, boolean original, String subtitle, int[] repeatDensities) {
         final DirectLabels.Spec spec;
         final Bitmap preview;
         final String recipe;
         try {
-            spec = DirectLabels.forBarcode(payload, displayCode, kind, t12);
+            spec = DirectLabels.forBarcode(payload, displayCode, kind, t12, original);
             directPrinter.check(spec);
             preview = directPrinter.preview(spec, Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128));
             recipe = directPrinter.previewText(spec);
@@ -1690,7 +1691,7 @@ public final class MainActivity extends Activity {
             return;
         }
         final PrintLog.Request base = new PrintLog.Request(name == null ? "" : name, payload,
-                displayCode, kind, t12, new int[]{1});
+                displayCode, kind, t12, new int[]{1}, original);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1775,7 +1776,7 @@ public final class MainActivity extends Activity {
         button.setMaxLines(2);
         button.setPadding(dp(4), dp(10), dp(4), dp(10));
         final PrintLog.Request request = new PrintLog.Request(base.name, base.payload, base.displayCode,
-                base.kind, base.t12, densities.clone());
+                base.kind, base.t12, densities.clone(), base.original);
         button.setOnClickListener(v -> {
             dialog.dismiss();
             withBluetoothPermission(() -> startDirectPrint(spec, densities, request));
