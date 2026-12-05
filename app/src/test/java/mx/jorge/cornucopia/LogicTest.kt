@@ -81,21 +81,39 @@ class LogicTest {
     }
 
     @Test
-    fun t3_gs1CheckDigit_matchesTheFiveLabels() {
-        // Los cinco códigos reales con los que se dedujo la fórmula.
+    fun t3_amountRoundingAndGs1CheckDigit() {
+        // Los cinco códigos reales: el verificador GS1 coincide.
         val real = listOf("025121000017450", "025119000027241", "026645000107021",
             "025484000091159", "023090000037084")
-        for (code in real) assertEquals(code, FormulaEngine.calculateT3(code.substring(0, 8), code.substring(8, 14)))
+        for (code in real) assertEquals(code.last() - '0', FormulaEngine.gs1CheckDigit(code.substring(0, 14)))
+        // Ejemplo del usuario: 23.4457 → 23.45 → 002345.
+        assertEquals("002345", FormulaEngine.calculateT3("02548400", "23.4457", "1").amountDigits)
+        assertEquals("002345", FormulaEngine.calculateT3("02548400", "1", "23.4457").amountDigits)
+        assertEquals("002344", FormulaEngine.calculateT3("02548400", "23.4449", "1").amountDigits)
+        assertEquals("002345", FormulaEngine.calculateT3("02548400", "23.445", "1").amountDigits)
+        assertEquals("000911", FormulaEngine.calculateT3("02548400", "91.1", "0,1").amountDigits)
+        assertEquals("999999", FormulaEngine.calculateT3("02548400", "9999.99", "1").amountDigits)
+        assertEquals("000000", FormulaEngine.calculateT3("02548400", "0", "5").amountDigits)
+        // Código completo = código + importe + verificador.
+        assertEquals("025484000091159", FormulaEngine.calculateT3("02548400", "91.15", "1").finalCode)
+        assertEquals("023090000037084", FormulaEngine.calculateT3("02309000", "18.54", "2").finalCode)
         repeat(3000) {
-            val a = digits(8); val b = digits(6); val base = a + b
+            val c = digits(8)
+            val p = "${rnd.nextInt(500)}.${digits(2)}"; val w = "${rnd.nextInt(20)}.${digits(3)}"
+            val cents = java.math.BigDecimal(p).multiply(java.math.BigDecimal(w))
+                .setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).toInt()
+            val base = c + "%06d".format(cents)
             var sum = 0
-            base.reversed().forEachIndexed { i, c -> sum += (c - '0') * (if (i % 2 == 0) 3 else 1) }
-            assertEquals(base + ((10 - sum % 10) % 10), FormulaEngine.calculateT3(a, b))
+            base.reversed().forEachIndexed { i, ch -> sum += (ch - '0') * (if (i % 2 == 0) 3 else 1) }
+            assertEquals(base + ((10 - sum % 10) % 10), FormulaEngine.calculateT3(c, p, w).finalCode)
         }
-        expectError { FormulaEngine.calculateT3("0251210", "000174") }
-        expectError { FormulaEngine.calculateT3("02512100", "00017") }
-        expectError { FormulaEngine.calculateT3("0251210A", "000174") }
-        expectError { FormulaEngine.calculateT3(null, "000174") }
+        expectError { FormulaEngine.calculateT3("0254840", "1", "1") }        // 7 dígitos
+        expectError { FormulaEngine.calculateT3("0254840A", "1", "1") }
+        expectError { FormulaEngine.calculateT3("02548400", "", "1") }
+        expectError { FormulaEngine.calculateT3("02548400", "1", "abc") }
+        expectError { FormulaEngine.calculateT3("02548400", "-1", "1") }
+        expectError { FormulaEngine.calculateT3("02548400", "10000", "1") }   // no cabe en 6 posiciones
+        expectError { FormulaEngine.calculateT3("02548400", "9999.995", "1") } // redondea a 10000.00
         // El PNG usa el patrón de las etiquetas originales: Start C, 7 pares, Code B, dígito.
         val enc = Code128Codec.encodeT12Digits("023090000037084")
         assertEquals(listOf(105, 2, 30, 90, 0, 0, 37, 8, 100, 20, 47, 106), enc.symbols.toList())

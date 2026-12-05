@@ -13,15 +13,29 @@ public final class FormulaEngine {
     private FormulaEngine() {}
 
     /**
-     * T3: 8 + 6 cifras = 14 dígitos base más el verificador GS1 módulo 10 de todo el
-     * código: desde la derecha se multiplica alternadamente por 3 y 1, y
-     * verificador = (10 − suma mod 10) mod 10. Devuelve los 15 dígitos.
+     * T3: código de 8 dígitos + importe de 6 posiciones + verificador GS1 = 15 dígitos.
+     * Importe = precio × peso redondeado a centésimas (milésima 5 o más sube la centésima),
+     * escrito como millares·centenas·decenas·unidades·décimas·centésimas con ceros a la
+     * izquierda: 23.4457 → 23.45 → 002345.
      */
-    public static String calculateT3(String first, String second) {
-        String a = requireDigitsT3(first, 8, "Primer campo");
-        String b = requireDigitsT3(second, 6, "Segundo campo");
-        String base = a + b;
-        return base + gs1CheckDigit(base);
+    public static T3Result calculateT3(String code, String price, String weight) {
+        String c = code == null ? "" : code.trim();
+        validateDigits(c, 8, "Código");
+        BigDecimal priceNumber = parsePositiveNumber(price == null ? null : price.trim(), "Precio");
+        BigDecimal weightNumber = parsePositiveNumber(weight == null ? null : weight.trim(), "Peso");
+        BigDecimal product = priceNumber.multiply(weightNumber).setScale(2, RoundingMode.HALF_UP);
+        int cents;
+        try {
+            cents = product.movePointRight(2).intValueExact();
+        } catch (ArithmeticException error) {
+            throw new IllegalArgumentException("Precio × peso no cabe en seis posiciones (máximo 9999.99).");
+        }
+        if (cents < 0 || cents > 999999) {
+            throw new IllegalArgumentException("Precio × peso no cabe en seis posiciones (máximo 9999.99).");
+        }
+        String amountDigits = String.format(Locale.US, "%06d", cents);
+        String base = c + amountDigits;
+        return new T3Result(product, amountDigits, base + gs1CheckDigit(base));
     }
 
     /** Verificador GS1 módulo 10 (pesos 3,1 empezando por la derecha). */
@@ -32,14 +46,6 @@ public final class FormulaEngine {
             sum += d * (i % 2 == 0 ? 3 : 1);
         }
         return (10 - sum % 10) % 10;
-    }
-
-    private static String requireDigitsT3(String value, int length, String label) {
-        String clean = value == null ? "" : value.trim();
-        if (!clean.matches("[0-9]{" + length + "}")) {
-            throw new IllegalArgumentException(label + " debe contener exactamente " + length + " dígitos.");
-        }
-        return clean;
     }
 
     public static String calculateT1(String code, String price, String weight) {
@@ -134,6 +140,18 @@ public final class FormulaEngine {
         if (digits.length() < minimum || digits.length() > maximum || !digits.matches("[0-9]+")) {
             throw new IllegalArgumentException(label + " debe contener de " + minimum + " a " + maximum
                     + " dígitos sin contar el punto decimal.");
+        }
+    }
+
+    public static final class T3Result {
+        public final BigDecimal amount;
+        public final String amountDigits;
+        public final String finalCode;
+
+        T3Result(BigDecimal amount, String amountDigits, String finalCode) {
+            this.amount = amount;
+            this.amountDigits = amountDigits;
+            this.finalCode = finalCode;
         }
     }
 

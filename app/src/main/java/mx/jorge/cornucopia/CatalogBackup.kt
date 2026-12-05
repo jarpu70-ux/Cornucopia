@@ -47,7 +47,7 @@ object CatalogBackup {
         "t1" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
         "t12" to linkedMapOf("name" to "", "first" to "", "second" to "", "third" to "", "measure" to "", "suffix" to ""),
         "t2" to linkedMapOf("name" to "", "quantity" to "", "unitPrice" to "", "productCode" to ""),
-        "t3" to linkedMapOf("name" to "", "first" to "", "second" to ""),
+        "t3" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
         "catalogo" to linkedMapOf("name" to "", "payload" to "", "kind" to "CODE128", "weight" to ""),
         "papelera" to linkedMapOf("section" to "", "productId" to "", "name" to ""),
     )

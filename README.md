@@ -1,8 +1,12 @@
-# Cornucopia 1.14
+# Cornucopia 1.15
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.15
+
+- **T3 rehecho con 5 campos**: 1 CÓDIGO (8 dígitos), 2 PRECIO y 3 PESO (editables, con decimales); 4 IMPORTE = precio × peso redondeado a centésimas (milésima 5 o más sube la centésima) en 6 posiciones millares…centésimas con ceros a la izquierda (23.4457 → 002345); 5 código completo = código + importe + verificador GS1. Los campos 4 y 5 son de solo lectura. Si el importe pasa de 9999.99 avisa.
 
 ## Cambios de la 1.14
 

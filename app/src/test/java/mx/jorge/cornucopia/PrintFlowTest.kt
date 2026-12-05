@@ -114,9 +114,9 @@ class PrintFlowTest {
                 report.add("- T2 **${p.name}** no genera código: ${e.message} (dato de fábrica incompleto)")
             }
         }
-        for (code in listOf("023090000037084", "025484000091159")) {
-            val full = FormulaEngine.calculateT3(code.substring(0, 8), code.substring(8, 14))
-            out.add(Product("T3", code.takeLast(4), full, full, BarcodeKind.CODE128, false))
+        for ((code, price, weight) in listOf(Triple("02309000", "18.54", "2"), Triple("02548400", "23.4457", "3.9"))) {
+            val full = FormulaEngine.calculateT3(code, price, weight).finalCode
+            out.add(Product("T3", full.takeLast(4), full, full, BarcodeKind.CODE128, false))
         }
         out.add(Product("CATÁLOGO", "EAN13 SUPER", "7501055363056", "7501055363056", BarcodeKind.EAN13, false))
         out.add(Product("CATÁLOGO", "EAN8", "96385074", "96385074", BarcodeKind.EAN8, false))

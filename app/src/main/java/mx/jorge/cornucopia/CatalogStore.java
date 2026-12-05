@@ -90,8 +90,10 @@ public final class CatalogStore {
     public List<T3Item> getT3() {
         List<T3Item> result = new ArrayList<>();
         for (JSONObject item : readArray(KEY_T3)) {
-            result.add(new T3Item(idOf(item, "t3"), item.optString("name", ""),
-                    item.optString("first", ""), item.optString("second", "")));
+            // Los T3 de la 1.14 guardaban "first"/"second": se conserva el código.
+            String code = item.optString("code", item.optString("first", ""));
+            result.add(new T3Item(idOf(item, "t3"), item.optString("name", ""), code,
+                    item.optString("price", ""), item.optString("weight", "")));
         }
         return result;
     }
@@ -117,7 +119,7 @@ public final class CatalogStore {
             if (!item.id.equals(id)) continue;
             JSONObject data = new JSONObject();
             try {
-                data.put("first", item.first).put("second", item.second);
+                data.put("code", item.code).put("price", item.price).put("weight", item.weight);
             } catch (Exception ignored) {}
             addTrash(new TrashItem(newId("trash"), "T3", item.id, item.name, data));
             items.remove(i);
@@ -141,8 +143,8 @@ public final class CatalogStore {
         for (T3Item item : items) {
             JSONObject json = new JSONObject();
             try {
-                json.put("id", item.id).put("name", item.name)
-                        .put("first", item.first).put("second", item.second);
+                json.put("id", item.id).put("name", item.name).put("code", item.code)
+                        .put("price", item.price).put("weight", item.weight);
             } catch (Exception ignored) {}
             array.put(json);
         }
@@ -344,7 +346,8 @@ public final class CatalogStore {
                     if (restored.get(k).id.equals(item.productId)) restored.remove(k);
                 }
                 restored.add(new T3Item(item.productId, item.name,
-                        item.data.optString("first", ""), item.data.optString("second", "")));
+                        item.data.optString("code", item.data.optString("first", "")),
+                        item.data.optString("price", ""), item.data.optString("weight", "")));
                 writeT3(restored);
             } else if ("CATÁLOGO".equals(item.section)) {
                 List<ScannedItem> restored = getScanned();
@@ -567,11 +570,12 @@ public final class CatalogStore {
     public static final class T3Item {
         public final String id;
         public final String name;
-        public final String first;
-        public final String second;
+        public final String code;
+        public final String price;
+        public final String weight;
 
-        public T3Item(String id, String name, String first, String second) {
-            this.id = id; this.name = name; this.first = first; this.second = second;
+        public T3Item(String id, String name, String code, String price, String weight) {
+            this.id = id; this.name = name; this.code = code; this.price = price; this.weight = weight;
         }
     }
 

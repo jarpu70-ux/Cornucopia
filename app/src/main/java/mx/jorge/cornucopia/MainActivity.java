@@ -581,7 +581,7 @@ public final class MainActivity extends Activity {
         for (CatalogStore.T3Item product : products) {
             Button button = primaryButton(product.name);
             button.setTag(product.id);
-            button.setTag(R.id.search_text, product.name + " " + product.first + product.second);
+            button.setTag(R.id.search_text, product.name + " " + product.code);
             bindProductButton(button,
                     () -> showT3Editor(product),
                     () -> confirmMoveToTrash(product.name,
@@ -605,46 +605,57 @@ public final class MainActivity extends Activity {
         currentBackAction = () -> showT3Products(catalog.getT3());
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T3 · Código nuevo" : "T3 · " + product.name);
-        content.addView(body("Los campos deben contener 8 y 6 cifras. Los ceros iniciales se conservarán."));
+        content.addView(body("El código lleva 8 cifras. Precio × peso se redondea a centésimas y forma las 6 posiciones del importe."));
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText first = numericField("Primeros 8 dígitos", isNew ? "" : product.first);
-        EditText second = numericField("Siguientes 6 dígitos", isNew ? "" : product.second);
+        EditText code = numericField("Código · 8 dígitos", isNew ? "" : product.code);
+        EditText price = decimalField("Precio", isNew ? "" : product.price);
+        EditText weight = decimalField("Peso", isNew ? "" : product.weight);
         content.addView(name);
-        content.addView(first);
-        content.addView(second);
+        content.addView(code);
+        content.addView(price);
+        content.addView(weight);
 
-        // Dígito verificador GS1: solo lectura, se calcula mientras escribes.
-        EditText verifier = textField("");
-        verifier.setEnabled(false);
-        verifier.setFocusable(false);
-        verifier.setTextColor(Color.rgb(42, 26, 15));
-        verifier.setBackgroundColor(Color.rgb(243, 234, 217));
-        content.addView(verifier);
-        Runnable updateVerifier = () -> {
+        // Campos 4 y 5: solo lectura, se calculan mientras escribes.
+        EditText amount = readOnlyField();
+        EditText full = readOnlyField();
+        content.addView(amount);
+        content.addView(full);
+        Runnable update = () -> {
+            String priceText = price.getText().toString().trim();
+            String weightText = weight.getText().toString().trim();
             try {
-                String full = FormulaEngine.calculateT3(first.getText().toString(), second.getText().toString());
-                verifier.setText("DÍGITO VERIFICADOR: " + full.charAt(full.length() - 1));
+                FormulaEngine.T3Result partial = FormulaEngine.calculateT3("00000000", priceText, weightText);
+                amount.setText("IMPORTE: " + partial.amountDigits);
             } catch (Exception incomplete) {
-                verifier.setText("DÍGITO VERIFICADOR: —");
+                amount.setText(priceText.isEmpty() || weightText.isEmpty() ? "IMPORTE: ——————" : "IMPORTE: NO CABE");
+            }
+            try {
+                FormulaEngine.T3Result result = FormulaEngine.calculateT3(
+                        code.getText().toString(), priceText, weightText);
+                full.setText(result.finalCode);
+            } catch (Exception incomplete) {
+                full.setText("CÓDIGO: —");
             }
         };
         TextWatcher watcher = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) { updateVerifier.run(); }
+            @Override public void afterTextChanged(Editable s) { update.run(); }
         };
-        first.addTextChangedListener(watcher);
-        second.addTextChangedListener(watcher);
-        updateVerifier.run();
+        code.addTextChangedListener(watcher);
+        price.addTextChangedListener(watcher);
+        weight.addTextChangedListener(watcher);
+        update.run();
 
         if (!isNew) {
             Button reset = secondaryButton("Restablecer valores guardados");
             reset.setOnClickListener(v -> {
                 name.setText(product.name);
-                first.setText(product.first);
-                second.setText(product.second);
+                code.setText(product.code);
+                price.setText(product.price);
+                weight.setText(product.weight);
                 toast("Valores guardados recuperados.");
             });
             content.addView(reset);
@@ -654,12 +665,13 @@ public final class MainActivity extends Activity {
         save.setOnClickListener(v -> {
             String productName = requireName(name.getText().toString());
             if (productName == null) return;
-            String a = first.getText().toString().trim();
-            String b = second.getText().toString().trim();
+            String c = code.getText().toString().trim();
+            String p = price.getText().toString().trim();
+            String w = weight.getText().toString().trim();
             try {
-                String finalCode = FormulaEngine.calculateT3(a, b);
+                String finalCode = FormulaEngine.calculateT3(c, p, w).finalCode;
                 String id = isNew ? catalog.newId("t3") : product.id;
-                CatalogStore.T3Item savedProduct = new CatalogStore.T3Item(id, productName, a, b);
+                CatalogStore.T3Item savedProduct = new CatalogStore.T3Item(id, productName, c, p, w);
                 catalog.saveT3(savedProduct);
                 showCodeReview(productName, finalCode, BarcodeKind.CODE128, Origin.T3, true,
                         () -> showT3Editor(savedProduct));
@@ -673,6 +685,16 @@ public final class MainActivity extends Activity {
         back.setOnClickListener(v -> showT3Products(catalog.getT3()));
         content.addView(back);
         setScreen(content);
+    }
+
+    /** Campo gris de solo lectura (resultados calculados). */
+    private EditText readOnlyField() {
+        EditText field = textField("");
+        field.setEnabled(false);
+        field.setFocusable(false);
+        field.setTextColor(Color.rgb(42, 26, 15));
+        field.setBackgroundColor(Color.rgb(243, 234, 217));
+        return field;
     }
 
     private void showT1Editor(CatalogStore.T1Item product) {
