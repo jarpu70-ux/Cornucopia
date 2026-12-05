@@ -12,6 +12,36 @@ public final class FormulaEngine {
 
     private FormulaEngine() {}
 
+    /**
+     * T3: 8 + 6 cifras = 14 dígitos base más el verificador GS1 módulo 10 de todo el
+     * código: desde la derecha se multiplica alternadamente por 3 y 1, y
+     * verificador = (10 − suma mod 10) mod 10. Devuelve los 15 dígitos.
+     */
+    public static String calculateT3(String first, String second) {
+        String a = requireDigitsT3(first, 8, "Primer campo");
+        String b = requireDigitsT3(second, 6, "Segundo campo");
+        String base = a + b;
+        return base + gs1CheckDigit(base);
+    }
+
+    /** Verificador GS1 módulo 10 (pesos 3,1 empezando por la derecha). */
+    public static int gs1CheckDigit(String digits) {
+        int sum = 0;
+        for (int i = 0; i < digits.length(); i++) {
+            int d = digits.charAt(digits.length() - 1 - i) - '0';
+            sum += d * (i % 2 == 0 ? 3 : 1);
+        }
+        return (10 - sum % 10) % 10;
+    }
+
+    private static String requireDigitsT3(String value, int length, String label) {
+        String clean = value == null ? "" : value.trim();
+        if (!clean.matches("[0-9]{" + length + "}")) {
+            throw new IllegalArgumentException(label + " debe contener exactamente " + length + " dígitos.");
+        }
+        return clean;
+    }
+
     public static String calculateT1(String code, String price, String weight) {
         validateDigits(code, 7, "Código");
         validateDigits(price, 6, "Precio");

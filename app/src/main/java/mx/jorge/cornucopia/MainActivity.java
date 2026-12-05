@@ -52,7 +52,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
-    private enum Origin { HOME, T1, T12, T2 }
+    private enum Origin { HOME, T1, T12, T2, T3 }
 
     private final ExecutorService background = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -175,6 +175,8 @@ public final class MainActivity extends Activity {
         t12.setOnClickListener(v -> showT12Products(catalog.getT12()));
         Button t2 = primaryButton("T2\nEAN-13");
         t2.setOnClickListener(v -> showT2Products(catalog.getT2()));
+        Button t3 = primaryButton("T3\nCODE 128");
+        t3.setOnClickListener(v -> showT3Products(catalog.getT3()));
         Button scannedCatalog = primaryButton("Catálogo");
         scannedCatalog.setOnClickListener(v -> showScannedCatalog());
 
@@ -203,7 +205,7 @@ public final class MainActivity extends Activity {
         Button restore = secondaryButton("Restaurar\noriginal");
         restore.setOnClickListener(v -> confirmRestore());
 
-        addGrid(content, t1, t12, t2, scannedCatalog, scannerButton, history,
+        addGrid(content, t1, t12, t2, t3, scannedCatalog, scannerButton, history,
                 calibration, backup, trash, restore);
         setScreen(content);
     }
@@ -425,7 +427,7 @@ public final class MainActivity extends Activity {
     private void showBackup() {
         currentBackAction = this::showHome;
         LinearLayout content = screen("Respaldo");
-        content.addView(body("Todo el catálogo (T1, T1.2, T2, Catálogo y Papelera) se guarda en un archivo. "
+        content.addView(body("Todo el catálogo (T1, T1.2, T2, T3, Catálogo y Papelera) se guarda en un archivo. "
                 + "Úsalo para no perder tus productos si desinstalas la app o cambias de teléfono."));
 
         TextView auto = body(CatalogBackup.lastAutoBackupText(this));
@@ -562,6 +564,113 @@ public final class MainActivity extends Activity {
         content.addView(add);
         Button back = secondaryButton("Volver");
         back.setOnClickListener(v -> showHome());
+        content.addView(back);
+        setScreen(content);
+    }
+
+    // ------------------------------------------------------------ T3
+
+    private void showT3Products(List<CatalogStore.T3Item> products) {
+        currentBackAction = this::showHome;
+        LinearLayout content = screen("T3 · CODE 128");
+        content.addView(body(products.isEmpty()
+                ? "Todavía no hay productos. Agrega el primero con el botón de abajo."
+                : "Selecciona un producto. Para ordenarlo, mantenlo presionado y arrástralo. Para enviarlo a la papelera, mantenlo inmóvil durante dos segundos."));
+        LinearLayout productList = verticalProductList();
+        if (!products.isEmpty()) addListFilter(content, productList);
+        for (CatalogStore.T3Item product : products) {
+            Button button = primaryButton(product.name);
+            button.setTag(product.id);
+            button.setTag(R.id.search_text, product.name + " " + product.first + product.second);
+            bindProductButton(button,
+                    () -> showT3Editor(product),
+                    () -> confirmMoveToTrash(product.name,
+                            () -> catalog.moveT3ToTrash(product.id),
+                            () -> showT3Products(catalog.getT3())),
+                    true);
+            productList.addView(button);
+        }
+        enableProductDrop(productList, "T3");
+        content.addView(productList);
+        Button add = accentButton("Agregar otro código");
+        add.setOnClickListener(v -> showT3Editor(null));
+        content.addView(add);
+        Button back = secondaryButton("Volver");
+        back.setOnClickListener(v -> showHome());
+        content.addView(back);
+        setScreen(content);
+    }
+
+    private void showT3Editor(CatalogStore.T3Item product) {
+        currentBackAction = () -> showT3Products(catalog.getT3());
+        boolean isNew = product == null;
+        LinearLayout content = screen(isNew ? "T3 · Código nuevo" : "T3 · " + product.name);
+        content.addView(body("Los campos deben contener 8 y 6 cifras. Los ceros iniciales se conservarán."));
+
+        EditText name = textField(isNew ? "" : product.name);
+        name.setHint("NOMBRE DEL PRODUCTO");
+        EditText first = numericField("Primeros 8 dígitos", isNew ? "" : product.first);
+        EditText second = numericField("Siguientes 6 dígitos", isNew ? "" : product.second);
+        content.addView(name);
+        content.addView(first);
+        content.addView(second);
+
+        // Dígito verificador GS1: solo lectura, se calcula mientras escribes.
+        EditText verifier = textField("");
+        verifier.setEnabled(false);
+        verifier.setFocusable(false);
+        verifier.setTextColor(Color.rgb(42, 26, 15));
+        verifier.setBackgroundColor(Color.rgb(243, 234, 217));
+        content.addView(verifier);
+        Runnable updateVerifier = () -> {
+            try {
+                String full = FormulaEngine.calculateT3(first.getText().toString(), second.getText().toString());
+                verifier.setText("DÍGITO VERIFICADOR: " + full.charAt(full.length() - 1));
+            } catch (Exception incomplete) {
+                verifier.setText("DÍGITO VERIFICADOR: —");
+            }
+        };
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { updateVerifier.run(); }
+        };
+        first.addTextChangedListener(watcher);
+        second.addTextChangedListener(watcher);
+        updateVerifier.run();
+
+        if (!isNew) {
+            Button reset = secondaryButton("Restablecer valores guardados");
+            reset.setOnClickListener(v -> {
+                name.setText(product.name);
+                first.setText(product.first);
+                second.setText(product.second);
+                toast("Valores guardados recuperados.");
+            });
+            content.addView(reset);
+        }
+
+        Button save = primaryButton("Guardar y generar");
+        save.setOnClickListener(v -> {
+            String productName = requireName(name.getText().toString());
+            if (productName == null) return;
+            String a = first.getText().toString().trim();
+            String b = second.getText().toString().trim();
+            try {
+                String finalCode = FormulaEngine.calculateT3(a, b);
+                String id = isNew ? catalog.newId("t3") : product.id;
+                CatalogStore.T3Item savedProduct = new CatalogStore.T3Item(id, productName, a, b);
+                catalog.saveT3(savedProduct);
+                showCodeReview(productName, finalCode, BarcodeKind.CODE128, Origin.T3, true,
+                        () -> showT3Editor(savedProduct));
+            } catch (IllegalArgumentException error) {
+                showAlert("Revisa las cifras", error.getMessage());
+            }
+        });
+        content.addView(save);
+
+        Button back = secondaryButton("Volver");
+        back.setOnClickListener(v -> showT3Products(catalog.getT3()));
         content.addView(back);
         setScreen(content);
     }
@@ -902,6 +1011,7 @@ public final class MainActivity extends Activity {
             if (tag != null) ids.add(String.valueOf(tag));
         }
         if ("T1".equals(section)) catalog.reorderT1(ids);
+        else if ("T3".equals(section)) catalog.reorderT3(ids);
         else if ("T1.2".equals(section)) catalog.reorderT12(ids);
         else catalog.reorderT2(ids);
         toast("ORDEN GUARDADO.");
@@ -978,6 +1088,7 @@ public final class MainActivity extends Activity {
             if (origin == Origin.T1) showT1Products(catalog.getT1());
             else if (origin == Origin.T12) showT12Products(catalog.getT12());
             else if (origin == Origin.T2) showT2Products(catalog.getT2());
+            else if (origin == Origin.T3) showT3Products(catalog.getT3());
             else showHome();
         };
         LinearLayout content = screen("Revisar " + kind.label);
@@ -1004,6 +1115,7 @@ public final class MainActivity extends Activity {
             if (origin == Origin.T1) showT1Products(catalog.getT1());
             else if (origin == Origin.T12) showT12Products(catalog.getT12());
             else if (origin == Origin.T2) showT2Products(catalog.getT2());
+            else if (origin == Origin.T3) showT3Products(catalog.getT3());
             else showHome();
         });
         content.addView(back);
@@ -1731,6 +1843,14 @@ public final class MainActivity extends Activity {
         if (kind == BarcodeKind.EAN13) {
             Ean13Codec.validate(payload);
             return Ean13Renderer.render(payload);
+        }
+        if (kind == BarcodeKind.CODE128 && origin == Origin.T3) {
+            // Mismo patrón que las etiquetas originales de T3: Start C, 7 pares, Code B y
+            // el último dígito (igual que T1.2). La impresión directa usa el CODE 128 normal.
+            Code128Codec.Encoded encoded = Code128Codec.encodeT12Digits(payload);
+            String verified = Code128Codec.decodeAndValidate(encoded.symbols);
+            if (!payload.equals(verified)) throw new IllegalStateException("El contenido verificado no coincide.");
+            return BarcodeRenderer.renderT12(payload, payload);
         }
         if (kind == BarcodeKind.CODE128 && origin == Origin.T12) {
             Code128Codec.Encoded encoded = Code128Codec.encodeT12Digits(payload);

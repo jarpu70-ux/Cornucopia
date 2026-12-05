@@ -1,8 +1,14 @@
-# Cornucopia 1.13
+# Cornucopia 1.14
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.14
+
+- **T3**: nueva sección con los mismos botones que T1 (buscar, ordenar, papelera, agregar). Cada producto tiene dos campos: 8 y 6 cifras, y abajo el **dígito verificador** (solo lectura). El código es de 15 dígitos: 14 + verificador GS1 módulo 10 (desde la derecha ×3, ×1…).
+- El PNG de T3 usa el mismo patrón CODE 128 que las etiquetas originales (Start C, 7 pares, Code B, último dígito, como T1.2); la impresión directa en NIIMBOT usa el CODE 128 normal (mismos dígitos y largo, más resistente).
+- T3 entra en el respaldo; un respaldo viejo sin T3 ya no borra los T3 al reemplazar. RESTAURAR ORIGINAL no toca T3.
 
 ## Cambios de la 1.13
 

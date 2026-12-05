@@ -14,6 +14,7 @@ public final class CatalogStore {
     private static final String PREFS = "cod_catalog_v1";
     private static final String KEY_T1 = "t1_items";
     private static final String KEY_T12 = "t12_items";
+    private static final String KEY_T3 = "t3_items";
     private static final String KEY_T2 = "t2_items";
     private static final String KEY_SCANNED = "scanned_items";
     private static final String KEY_TRASH = "trash_items";
@@ -25,6 +26,7 @@ public final class CatalogStore {
         if (!prefs.contains(KEY_T1)) writeT1(defaultT1Items());
         if (!prefs.contains(KEY_T12)) writeT12(defaultT12Items());
         if (!prefs.contains(KEY_T2)) writeT2(defaultT2Items());
+        if (!prefs.contains(KEY_T3)) prefs.edit().putString(KEY_T3, "[]").apply(); // sin productos de fábrica
         if (!prefs.contains(KEY_SCANNED)) prefs.edit().putString(KEY_SCANNED, "[]").apply();
         if (!prefs.contains(KEY_TRASH)) prefs.edit().putString(KEY_TRASH, "[]").apply();
     }
@@ -83,6 +85,68 @@ public final class CatalogStore {
     private String idOf(JSONObject item, String prefix) {
         String id = item.optString("id", "");
         return id.isEmpty() ? prefix + "-" + Integer.toHexString(item.toString().hashCode()) : id;
+    }
+
+    public List<T3Item> getT3() {
+        List<T3Item> result = new ArrayList<>();
+        for (JSONObject item : readArray(KEY_T3)) {
+            result.add(new T3Item(idOf(item, "t3"), item.optString("name", ""),
+                    item.optString("first", ""), item.optString("second", "")));
+        }
+        return result;
+    }
+
+    public void saveT3(T3Item value) {
+        List<T3Item> items = getT3();
+        boolean replaced = false;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).id.equals(value.id)) {
+                items.set(i, value);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) items.add(value);
+        writeT3(items);
+    }
+
+    public void moveT3ToTrash(String id) {
+        List<T3Item> items = getT3();
+        for (int i = 0; i < items.size(); i++) {
+            T3Item item = items.get(i);
+            if (!item.id.equals(id)) continue;
+            JSONObject data = new JSONObject();
+            try {
+                data.put("first", item.first).put("second", item.second);
+            } catch (Exception ignored) {}
+            addTrash(new TrashItem(newId("trash"), "T3", item.id, item.name, data));
+            items.remove(i);
+            writeT3(items);
+            return;
+        }
+    }
+
+    public void reorderT3(List<String> ids) {
+        List<T3Item> items = getT3();
+        List<T3Item> ordered = new ArrayList<>();
+        for (String id : ids) for (T3Item item : items) {
+            if (item.id.equals(id) && !ordered.contains(item)) ordered.add(item);
+        }
+        for (T3Item item : items) if (!ordered.contains(item)) ordered.add(item);
+        writeT3(ordered);
+    }
+
+    private void writeT3(List<T3Item> items) {
+        JSONArray array = new JSONArray();
+        for (T3Item item : items) {
+            JSONObject json = new JSONObject();
+            try {
+                json.put("id", item.id).put("name", item.name)
+                        .put("first", item.first).put("second", item.second);
+            } catch (Exception ignored) {}
+            array.put(json);
+        }
+        prefs.edit().putString(KEY_T3, array.toString()).apply();
     }
 
     public void saveT1(T1Item value) {
@@ -274,6 +338,14 @@ public final class CatalogStore {
                 restored.add(new T2Item(item.productId, item.name, item.data.optString("quantity", ""),
                         item.data.optString("unitPrice", ""), item.data.optString("productCode", "")));
                 writeT2(restored);
+            } else if ("T3".equals(item.section)) {
+                List<T3Item> restored = getT3();
+                for (int k = restored.size() - 1; k >= 0; k--) {
+                    if (restored.get(k).id.equals(item.productId)) restored.remove(k);
+                }
+                restored.add(new T3Item(item.productId, item.name,
+                        item.data.optString("first", ""), item.data.optString("second", "")));
+                writeT3(restored);
             } else if ("CATÁLOGO".equals(item.section)) {
                 List<ScannedItem> restored = getScanned();
                 removeScanned(restored, item.productId);
@@ -489,6 +561,17 @@ public final class CatalogStore {
 
         public T1Item(String id, String name, String code, String price, String weight) {
             this.id = id; this.name = name; this.code = code; this.price = price; this.weight = weight;
+        }
+    }
+
+    public static final class T3Item {
+        public final String id;
+        public final String name;
+        public final String first;
+        public final String second;
+
+        public T3Item(String id, String name, String first, String second) {
+            this.id = id; this.name = name; this.first = first; this.second = second;
         }
     }
 

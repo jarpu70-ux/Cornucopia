@@ -119,6 +119,28 @@ class StorageTest {
     }
 
     @Test
+    fun t3_storeTrashRestoreAndOldBackupKeepsIt() {
+        val store = CatalogStore(ctx)
+        assertEquals(0, store.t3.size)
+        store.saveT3(CatalogStore.T3Item("t3-a", "PRUEBA", "02309000", "003708"))
+        assertEquals(1, store.t3.size)
+        store.moveT3ToTrash("t3-a")
+        assertEquals(0, store.t3.size)
+        store.restoreTrash(store.trash.single { it.section == "T3" }.trashId)
+        assertEquals("003708", store.t3.single().second)
+        store.resetDefaults()                                   // RESTAURAR no toca T3
+        assertEquals(1, CatalogStore(ctx).t3.size)
+
+        // Un respaldo de antes de T3 (sin la sección) no borra los T3 al REEMPLAZAR.
+        val old = JSONObject().put("formato", 1).put("app", "Cornucopia 1.12").put("fecha", "2026-12-01")
+            .put("secciones", JSONObject().put("t1", JSONArray()).put("t12", JSONArray()).put("t2", JSONArray())
+                .put("catalogo", JSONArray()).put("papelera", JSONArray()))
+        CatalogBackup.importBackup(ctx, CatalogBackup.read(ctx, backupUri(old.toString())), true)
+        assertEquals(1, CatalogStore(ctx).t3.size)
+        assertTrue(CatalogBackup.exportText(ctx).contains("\"t3\""))
+    }
+
+    @Test
     fun backup_rejectsNonBackups() {
         for (text in listOf("", "hola", "[]", "{\"a\":1}", "{\"secciones\": 5}")) {
             try {

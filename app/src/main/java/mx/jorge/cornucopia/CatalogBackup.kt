@@ -18,7 +18,7 @@ import java.util.UUID
  * Archivo (formato 1):
  * {
  *   "formato": 1, "app": "Cornucopia 1.11", "fecha": "2026-12-04T01:55:00",
- *   "secciones": { "t1": [...], "t12": [...], "t2": [...], "catalogo": [...], "papelera": [...] }
+ *   "secciones": { "t1": [...], "t12": [...], "t2": [...], "t3": [...], "catalogo": [...], "papelera": [...] }
  * }
  * Cada producto guarda los mismos campos que usa la app (nombre, código, peso, etc.).
  *
@@ -37,6 +37,7 @@ object CatalogBackup {
         "t1" to "t1_items",
         "t12" to "t12_items",
         "t2" to "t2_items",
+        "t3" to "t3_items",
         "catalogo" to "scanned_items",
         "papelera" to "trash_items",
     )
@@ -46,6 +47,7 @@ object CatalogBackup {
         "t1" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
         "t12" to linkedMapOf("name" to "", "first" to "", "second" to "", "third" to "", "measure" to "", "suffix" to ""),
         "t2" to linkedMapOf("name" to "", "quantity" to "", "unitPrice" to "", "productCode" to ""),
+        "t3" to linkedMapOf("name" to "", "first" to "", "second" to ""),
         "catalogo" to linkedMapOf("name" to "", "payload" to "", "kind" to "CODE128", "weight" to ""),
         "papelera" to linkedMapOf("section" to "", "productId" to "", "name" to ""),
     )
@@ -135,7 +137,7 @@ object CatalogBackup {
     class Parsed(val sections: Map<String, JSONArray>, val format: Int, val app: String, val date: String) {
         fun count(name: String) = sections[name]?.length() ?: 0
         fun summary(): String =
-            "T1: ${count("t1")} · T1.2: ${count("t12")} · T2: ${count("t2")}\n" +
+            "T1: ${count("t1")} · T1.2: ${count("t12")} · T2: ${count("t2")} · T3: ${count("t3")}\n" +
                 "CATÁLOGO: ${count("catalogo")} · PAPELERA: ${count("papelera")}\n" +
                 "Hecho con $app el ${date.replace('T', ' ')}" +
                 (if (format > FORMAT) "\nAVISO: el respaldo es de una versión más nueva; se importa lo que esta versión entiende." else "")
@@ -151,7 +153,9 @@ object CatalogBackup {
         val migrated = migrate(json)
         val raw = migrated.optJSONObject("secciones")
             ?: throw IllegalArgumentException("El archivo no es un respaldo de Cornucopia.")
-        val sections = SECTIONS.keys.associateWith { name -> normalize(name, raw.optJSONArray(name) ?: JSONArray()) }
+        // Solo las secciones que trae el archivo: un respaldo viejo (sin T3) no borra el T3 actual.
+        val sections = SECTIONS.keys.filter { raw.has(it) }
+            .associateWith { name -> normalize(name, raw.optJSONArray(name) ?: JSONArray()) }
         return Parsed(sections, json.optInt("formato", 0), json.optString("app", "?"), json.optString("fecha", "?"))
     }
 
@@ -204,7 +208,7 @@ object CatalogBackup {
         val edit = prefs.edit()
         var changed = 0
         SECTIONS.forEach { (name, key) ->
-            val incoming = parsed.sections[name] ?: JSONArray()
+            val incoming = parsed.sections[name] ?: return@forEach
             if (replace) {
                 edit.putString(key, incoming.toString())
                 changed += incoming.length()

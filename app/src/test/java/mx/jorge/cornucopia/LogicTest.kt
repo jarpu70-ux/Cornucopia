@@ -81,6 +81,27 @@ class LogicTest {
     }
 
     @Test
+    fun t3_gs1CheckDigit_matchesTheFiveLabels() {
+        // Los cinco códigos reales con los que se dedujo la fórmula.
+        val real = listOf("025121000017450", "025119000027241", "026645000107021",
+            "025484000091159", "023090000037084")
+        for (code in real) assertEquals(code, FormulaEngine.calculateT3(code.substring(0, 8), code.substring(8, 14)))
+        repeat(3000) {
+            val a = digits(8); val b = digits(6); val base = a + b
+            var sum = 0
+            base.reversed().forEachIndexed { i, c -> sum += (c - '0') * (if (i % 2 == 0) 3 else 1) }
+            assertEquals(base + ((10 - sum % 10) % 10), FormulaEngine.calculateT3(a, b))
+        }
+        expectError { FormulaEngine.calculateT3("0251210", "000174") }
+        expectError { FormulaEngine.calculateT3("02512100", "00017") }
+        expectError { FormulaEngine.calculateT3("0251210A", "000174") }
+        expectError { FormulaEngine.calculateT3(null, "000174") }
+        // El PNG usa el patrón de las etiquetas originales: Start C, 7 pares, Code B, dígito.
+        val enc = Code128Codec.encodeT12Digits("023090000037084")
+        assertEquals(listOf(105, 2, 30, 90, 0, 0, 37, 8, 100, 20, 47, 106), enc.symbols.toList())
+    }
+
+    @Test
     fun ean13_checkDigit() {
         assertEquals("7501055363056", Ean13Codec.appendCheckDigit("750105536305"))
         repeat(2000) {
