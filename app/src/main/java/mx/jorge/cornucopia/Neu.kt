@@ -85,6 +85,7 @@ object Neu {
 
     /** Ícono dentro de un pozo redondo hundido (botones del inicio). */
     @JvmStatic
+    @JvmOverloads
     fun iconWell(context: Context, iconRes: Int, sizeDp: Int = 36): Drawable {
         val d = context.resources.displayMetrics.density
         val size = Math.round(sizeDp * d)
