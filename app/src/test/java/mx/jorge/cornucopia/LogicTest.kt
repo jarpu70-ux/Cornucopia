@@ -123,6 +123,47 @@ class LogicTest {
     }
 
     @Test
+    fun codeDetails_formulasAndArmado() {
+        fun text(lines: List<CodeDetails.Line>) = lines.joinToString("\n") { it.text }
+        val t1 = FormulaEngine.calculateT1("2503538", "003200", "01025")
+        val a1 = text(CodeDetails.analyze(BarcodeKind.CODE128, t1, null, null))
+        assertTrue(a1, a1.contains("COINCIDE CON LA FÓRMULA DE T1") && a1.contains("LA CÁMARA SOLO ENTREGA"))
+        val m1 = text(CodeDetails.analyze(BarcodeKind.CODE128, t1, Code128Codec.encode(t1).symbols.toList(), null))
+        assertTrue(m1, m1.contains("MISMO ARMADO QUE T1"))
+        assertEquals("START A → 1 CARÁCTER → CODE C → 9 PARES → STOP",
+            CodeDetails.describe(Code128Codec.encode(t1).symbols.toList()))
+
+        val t12 = FormulaEngine.calculateT12("2503538", "00300", "0", "00322", "P").barcodePayload
+        assertTrue(text(CodeDetails.analyze(BarcodeKind.CODE128, t12, null, null)).contains("T1.2"))
+
+        val t3 = "025119000027241"
+        val sym = Code128Codec.encodeT12Digits(t3).symbols.toList()
+        val a3 = text(CodeDetails.analyze(BarcodeKind.CODE128, t3, sym, null))
+        assertTrue(a3, a3.contains("COINCIDE CON LA FÓRMULA DE T3") && a3.contains("IMPORTE 27.24") &&
+            a3.contains("MISMO ARMADO QUE T1.2 (PNG) Y T3"))
+        assertEquals("START C → 7 PARES → CODE B → 1 CARÁCTER → STOP", CodeDetails.describe(sym))
+        // Armado ajeno: todo en juego B.
+        val allB = listOf(104) + t3.map { it.code - 32 } + listOf(0, 106)
+        assertTrue(text(CodeDetails.analyze(BarcodeKind.CODE128, t3, allB, null)).contains("ARMADO DISTINTO"))
+
+        val t2 = FormulaEngine.calculateT2("32", "0.95", "0201088").finalCode
+        val a2 = text(CodeDetails.analyze(BarcodeKind.EAN13, t2, null, null))
+        assertTrue(a2, a2.contains("FORMA DE T2") && a2.contains("IMPORTE 30.40"))
+
+        val none = text(CodeDetails.analyze(BarcodeKind.CODE128, "ABC-1234", null, null))
+        assertTrue(none, none.contains("NO COINCIDE"))
+    }
+
+    @Test
+    fun codeDetails_findsSavedProducts() {
+        val store = CatalogStore(ctx)
+        store.saveT3(CatalogStore.T3Item("x", "POLLHIGA", "02511900", "41.9", "0.65"))
+        val t3 = FormulaEngine.calculateT3("02511900", "41.9", "0.65").finalCode
+        val a = CodeDetails.analyze(BarcodeKind.CODE128, t3, null, store).joinToString("\n") { it.text }
+        assertTrue(a, a.contains("T3 · POLLHIGA"))
+    }
+
+    @Test
     fun ean13_checkDigit() {
         assertEquals("7501055363056", Ean13Codec.appendCheckDigit("750105536305"))
         repeat(2000) {

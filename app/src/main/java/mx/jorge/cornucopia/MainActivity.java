@@ -275,7 +275,7 @@ public final class MainActivity extends Activity {
             return;
         }
         showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12, last.original,
-                upper(last.name.isEmpty() ? last.displayCode : last.name), last.densities);
+                upper(last.name.isEmpty() ? last.displayCode : last.name), last.densities, null);
     }
 
     private void showHistory() {
@@ -301,7 +301,7 @@ public final class MainActivity extends Activity {
                     item.setEnabled(false);
                 } else {
                     item.setOnClickListener(v -> showPrintDialog(r.name, r.payload, r.displayCode, r.kind,
-                            r.t12, r.original, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities));
+                            r.t12, r.original, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities, null));
                 }
             }
             Button clear = secondaryButton("Borrar historial");
@@ -330,6 +330,13 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMAGE_VERIFY = 54;
     private static final int REQUEST_PHOTO_VERIFY = 55;
     private android.net.Uri pendingPhoto;
+    private static final int REQUEST_PHOTO_DETAILS = 56;
+    /** Barras medidas del último código agregado desde una imagen (para DETALLES). */
+    private List<Integer> scannedSymbols;
+    private String scannedSymbolsPayload;
+    /** Código cuyo armado se está midiendo con una foto. */
+    private BarcodeKind detailsKind;
+    private String detailsPayload;
 
     // ------------------------------------------------------------ códigos desde imágenes
 
@@ -352,16 +359,20 @@ public final class MainActivity extends Activity {
     }
 
     private void takeVerifyPhoto() {
+        takePhoto(REQUEST_PHOTO_VERIFY, "VERIFICAR_");
+    }
+
+    private void takePhoto(int requestCode, String prefix) {
         try {
             android.content.ContentValues values = new android.content.ContentValues();
-            values.put(MediaStore.Images.Media.DISPLAY_NAME, "VERIFICAR_" + System.currentTimeMillis() + ".jpg");
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, prefix + System.currentTimeMillis() + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Cornucopia/Verificar");
             pendingPhoto = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
             intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingPhoto);
             intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(intent, REQUEST_PHOTO_VERIFY);
+            startActivityForResult(intent, requestCode);
         } catch (Exception error) {
             showAlert("No se pudo abrir la cámara", message(error));
         }
@@ -373,7 +384,8 @@ public final class MainActivity extends Activity {
             android.graphics.Bitmap bitmap = BarcodeImage.load(this, uri);
             BarcodeImage.Decoded decoded = BarcodeImage.decode(bitmap);
             if (decoded == null) return null;
-            return verify ? new Object[]{decoded, BarcodeImage.verify(this, decoded)} : new Object[]{decoded, null};
+            // También al agregar: se miden las barras para saber el armado (DETALLES).
+            return new Object[]{decoded, BarcodeImage.verify(this, decoded)};
         }, result -> {
             if (result == null) {
                 showAlert("No se encontró un código",
@@ -382,8 +394,13 @@ public final class MainActivity extends Activity {
                 return;
             }
             BarcodeImage.Decoded decoded = (BarcodeImage.Decoded) result[0];
-            if (verify) showVerifyReport(decoded, (BarcodeImage.Report) result[1]);
-            else addDecoded(decoded);
+            BarcodeImage.Report report = (BarcodeImage.Report) result[1];
+            if (verify) showVerifyReport(decoded, report);
+            else {
+                scannedSymbols = report.symbols;
+                scannedSymbolsPayload = decoded.text;
+                addDecoded(decoded);
+            }
         });
     }
 
@@ -442,6 +459,67 @@ public final class MainActivity extends Activity {
         setScreen(content);
     }
 
+    /** Ventana DETALLES de un código escaneado. */
+    private void showCodeDetails(BarcodeKind kind, String payload, List<Integer> symbols) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(6), dp(22), dp(4));
+        for (CodeDetails.Line line : CodeDetails.analyze(kind, payload, symbols, catalog)) {
+            TextView t = body(line.text);
+            t.setTextSize(13f);
+            t.setTextColor(levelColor(line.level));
+            t.setPadding(0, dp(6), 0, dp(6));
+            box.addView(t);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("DETALLES")
+                .setView(scroll)
+                .setNegativeButton("CERRAR", null);
+        if (kind == BarcodeKind.CODE128 && symbols == null) {
+            builder.setPositiveButton("VER ARMADO CON FOTO", (d, w) -> {
+                detailsKind = kind;
+                detailsPayload = payload;
+                takePhoto(REQUEST_PHOTO_DETAILS, "ARMADO_");
+            });
+        }
+        builder.show();
+    }
+
+    /** Mide las barras en la foto y vuelve a mostrar DETALLES con el armado real. */
+    private void measureDetailsPhoto(android.net.Uri photo) {
+        final BarcodeKind kind = detailsKind;
+        final String payload = detailsPayload;
+        toast("Midiendo las barras…");
+        runAsync(() -> {
+            android.graphics.Bitmap bitmap = BarcodeImage.load(this, photo);
+            BarcodeImage.Decoded decoded = BarcodeImage.decode(bitmap);
+            if (decoded == null) return null;
+            return new Object[]{decoded, BarcodeImage.verify(this, decoded)};
+        }, result -> {
+            getContentResolver().delete(photo, null, null);
+            if (result == null) {
+                showAlert("No se encontró el código", "Toma la foto más cerca, derecha y bien enfocada.");
+                return;
+            }
+            BarcodeImage.Decoded decoded = (BarcodeImage.Decoded) result[0];
+            BarcodeImage.Report report = (BarcodeImage.Report) result[1];
+            if (!payload.equals(decoded.text)) {
+                showAlert("Es otro código", "La foto tiene " + decoded.text + ", no " + payload + ".");
+                return;
+            }
+            if (report.symbols == null) {
+                showAlert("No se pudieron medir las barras",
+                        "Se leyó el código, pero no se distinguió cada barra. Prueba con más luz y más cerca.");
+                return;
+            }
+            scannedSymbols = report.symbols;
+            scannedSymbolsPayload = payload;
+            showCodeDetails(kind, payload, report.symbols);
+        });
+    }
+
     private int levelColor(BarcodeImage.Level level) {
         switch (level) {
             case OK: return Neu.OK;
@@ -492,6 +570,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PHOTO_DETAILS) {
+            android.net.Uri photo = pendingPhoto;
+            pendingPhoto = null;
+            if (resultCode == RESULT_OK && photo != null && detailsPayload != null) measureDetailsPhoto(photo);
+            else if (photo != null) getContentResolver().delete(photo, null, null);
+            return;
+        }
         if (requestCode == REQUEST_PHOTO_VERIFY) {
             android.net.Uri photo = pendingPhoto;
             pendingPhoto = null;
@@ -1235,9 +1320,7 @@ public final class MainActivity extends Activity {
 
         Button save = primaryButton("Guardar en galería");
         Button view = secondaryButton("Ver en galería");
-        Button share = accentButton("Compartir imagen");
         view.setEnabled(false);
-        share.setEnabled(false);
         save.setOnClickListener(v -> {
             String requested = sanitizeFilename(name.getText().toString());
             if (requested.isEmpty()) {
@@ -1248,7 +1331,6 @@ public final class MainActivity extends Activity {
             runAsync(() -> saveToGallery(bitmap, requested), uri -> {
                 lastSavedImage = uri;
                 view.setEnabled(true);
-                share.setEnabled(true);
                 save.setText("GUARDADO");
                 toast("Imagen guardada en Pictures/Cornucopia.");
             });
@@ -1256,18 +1338,12 @@ public final class MainActivity extends Activity {
         content.addView(save);
         view.setOnClickListener(v -> openLastImage());
         content.addView(view);
-        share.setOnClickListener(v -> shareLastImage());
-        content.addView(share);
 
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> showPrintDialog(productName == null ? "" : productName,
                 payload, displayCode, kind, origin == Origin.T12, origin == Origin.T3,
-                upper(displayCode), null));
+                upper(displayCode), null, null));
         content.addView(direct);
-
-        Button print = accentButton("Imprimir en NIIMBOT");
-        print.setOnClickListener(v -> requestNiimbotAutomation(bitmap, print));
-        content.addView(print);
 
         if (editAction != null) {
             Button cancel = secondaryButton("Cancelar");
@@ -1289,6 +1365,12 @@ public final class MainActivity extends Activity {
                 toast("PRODUCTO AGREGADO AL CATÁLOGO.");
             });
             content.addView(addToCatalog);
+
+            // Qué contiene y si cuadra con T1, T1.2, T2 o T3 (y su armado, si se midió).
+            Button details = accentButton("Detalles");
+            details.setOnClickListener(v -> showCodeDetails(kind, payload,
+                    payload.equals(scannedSymbolsPayload) ? scannedSymbols : null));
+            content.addView(details);
         }
 
         Button home = secondaryButton("Inicio");
@@ -1691,19 +1773,12 @@ public final class MainActivity extends Activity {
             String subtitle = weightValue.isEmpty()
                     ? upper(item.name)
                     : upper(item.name) + " · " + weightValue + " KG";
-            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, subtitle, null);
+            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, subtitle, null,
+                    galleryName(item.name, weightValue));
         });
         content.addView(direct);
 
-        // 3. Imprimir en NIIMBOT: guarda NOMBRE-PESO.png y abre la app oficial.
-        Button niimbot = accentButton("Imprimir en NIIMBOT");
-        niimbot.setOnClickListener(v -> {
-            String weightValue = keepWeight(item, weight);
-            requestNiimbotAutomation(bitmap, niimbot, galleryName(item.name, weightValue));
-        });
-        content.addView(niimbot);
-
-        // 4. Inicio.
+        // 3. Inicio.
         Button home = secondaryButton("Inicio");
         home.setOnClickListener(v -> showHome());
         content.addView(home);
@@ -1734,7 +1809,8 @@ public final class MainActivity extends Activity {
      * no es null, añade un botón REPETIR con esas densidades.
      */
     private void showPrintDialog(String name, String payload, String displayCode, BarcodeKind kind,
-                                 boolean t12, boolean original, String subtitle, int[] repeatDensities) {
+                                 boolean t12, boolean original, String subtitle, int[] repeatDensities,
+                                 String niimbotName) {
         final DirectLabels.Spec spec;
         final Bitmap preview;
         final String recipe;
@@ -1819,6 +1895,22 @@ public final class MainActivity extends Activity {
                 !recommendD2 ? secondaryButton("D2")
                         : quiet ? accentButton("D2\nSUGERIDA") : primaryButton("D2\nSUGERIDA")));
         row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, base, secondaryButton("D1 & 2")));
+
+        // Imprimir con la app oficial NIIMBOT (guarda el PNG y la abre).
+        Button niimbot = accentButton("Imprimir en NIIMBOT");
+        niimbot.setLayoutParams(matchWrap());
+        niimbot.setOnClickListener(v -> {
+            dialog.dismiss();
+            Origin origin = original ? Origin.T3 : t12 ? Origin.T12 : Origin.HOME;
+            try {
+                Bitmap png = renderBarcode(payload, displayCode, kind, origin);
+                requestNiimbotAutomation(png, null, niimbotName != null && !niimbotName.isEmpty()
+                        ? niimbotName : "CORNUCOPIA_NIIMBOT_" + System.currentTimeMillis());
+            } catch (Exception error) {
+                showAlert("No se pudo generar", message(error));
+            }
+        });
+        box.addView(niimbot);
         dialog.show();
     }
 
@@ -1949,10 +2041,6 @@ public final class MainActivity extends Activity {
         return ZxingBarcodeRenderer.render(kind, payload);
     }
 
-    private void requestNiimbotAutomation(Bitmap bitmap, Button button) {
-        requestNiimbotAutomation(bitmap, button, "CORNUCOPIA_NIIMBOT_" + System.currentTimeMillis());
-    }
-
     private void requestNiimbotAutomation(Bitmap bitmap, Button button, String automaticName) {
         // La app NIIMBOT necesita la impresora: se suelta la conexión que Cornucopia mantiene.
         PrinterLink.release();
@@ -1977,22 +2065,31 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        final String original = button.getText().toString();
-        button.setEnabled(false);
-        button.setText("PREPARANDO PNG PARA NIIMBOT…");
+        // button puede ser null (desde la ventana IMPRIMIR, que ya se cerró).
+        final String original = button == null ? "" : button.getText().toString();
+        if (button != null) {
+            button.setEnabled(false);
+            button.setText("PREPARANDO PNG PARA NIIMBOT…");
+        } else {
+            toast("Preparando PNG para NIIMBOT…");
+        }
         runAsync(() -> saveToGallery(bitmap, automaticName), uri -> {
             lastSavedImage = uri;
             NiimbotAutomationService.arm(this);
             Intent launch = getPackageManager().getLaunchIntentForPackage(NiimbotAutomationService.NIIMBOT_PACKAGE);
             if (launch == null) {
                 NiimbotAutomationService.cancel(this);
-                button.setText(original);
-                button.setEnabled(true);
+                if (button != null) {
+                    button.setText(original);
+                    button.setEnabled(true);
+                }
                 showAlert("No se pudo abrir NIIMBOT", "La aplicación oficial NIIMBOT no está disponible.");
                 return;
             }
-            button.setText(original);
-            button.setEnabled(true);
+            if (button != null) {
+                button.setText(original);
+                button.setEnabled(true);
+            }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(launch);
         });
@@ -2024,6 +2121,8 @@ public final class MainActivity extends Activity {
                     try {
                         if (kind == BarcodeKind.EAN13) Ean13Codec.validate(value);
                         else ZxingBarcodeRenderer.render(kind, value);
+                        scannedSymbols = null; // la cámara no entrega las barras
+                        scannedSymbolsPayload = null;
                         continueScannedCode(kind, value);
                     } catch (Exception error) {
                         showAlert("Código no válido", message(error));
@@ -2108,25 +2207,6 @@ public final class MainActivity extends Activity {
             startActivity(intent);
         } catch (Exception error) {
             showAlert("No se pudo abrir", "No se encontró una aplicación para abrir la imagen.");
-        }
-    }
-
-    private void shareLastImage() {
-        if (lastSavedImage == null) return;
-        Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType("image/png");
-        intent.putExtra(Intent.EXTRA_STREAM, lastSavedImage);
-        intent.setClipData(ClipData.newRawUri("Código generado por Cornucopia", lastSavedImage));
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            List<ResolveInfo> targets = getPackageManager().queryIntentActivities(intent, 0);
-            for (ResolveInfo target : targets) {
-                grantUriPermission(target.activityInfo.packageName, lastSavedImage,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            }
-            startActivity(Intent.createChooser(intent, "COMPARTIR CÓDIGO"));
-        } catch (Exception error) {
-            showAlert("No se pudo compartir", "No se encontró una aplicación compatible.");
         }
     }
 

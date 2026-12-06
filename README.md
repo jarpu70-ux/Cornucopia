@@ -1,8 +1,14 @@
-# Cornucopia 1.16
+# Cornucopia 1.17
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.17
+
+- Se quitó el botón **COMPARTIR IMAGEN**.
+- **IMPRIMIR EN NIIMBOT** ya no está en las pantallas de producto: ahora es un botón largo en la ventana IMPRIMIR, debajo de D1, D2 y D1 & 2.
+- **DETALLES** (debajo de AGREGAR AL CATÁLOGO en un código escaneado): tipo y contenido; si cuadra con la fórmula de T1, T1.2, T2 o T3 (con sus campos: código, precio, peso, importe, verificador); si ya está en la app; y el **armado** CODE 128. La cámara de Google no entrega las barras, así que el armado se mide con **VER ARMADO CON FOTO** (o directo si el código vino de una imagen de la galería).
 
 ## Cambios de la 1.16
 

@@ -48,6 +48,8 @@ object BarcodeImage {
         @JvmField val verdict: String,
         @JvmField val lines: List<Line>,
         @JvmField val preview: Bitmap,
+        /** Símbolos CODE 128 medidos en la imagen (null si no se pudieron medir). */
+        @JvmField val symbols: List<Int>? = null,
     )
 
     private const val MAX_SIDE = 2400
@@ -190,9 +192,11 @@ object BarcodeImage {
         val expected: List<Int>
         var issues = 0
         var bad = 0
+        var measured: List<Int>? = null
         when (d.kind) {
             BarcodeKind.CODE128 -> {
                 val measuredSymbols = decodeSymbols(runs)
+                measured = measuredSymbols
                 val printed = runCatching { Code128Codec.encode(d.text).symbols }.getOrNull()
                 val t12 = runCatching { Code128Codec.encodeT12Digits(d.text).symbols }.getOrNull()
                 val symbols = measuredSymbols ?: printed ?: emptyList()
@@ -298,7 +302,7 @@ object BarcodeImage {
             issues > 0 -> Level.WARN to "SE LEE, PERO PUEDE COSTAR CON ALGUNOS LECTORES."
             else -> Level.OK to "DEBERÍA LEERSE BIEN."
         }
-        return Report(level, verdict, lines, preview(d, sx + ux * start, sy + uy * start, sx + ux * end, sy + uy * end))
+        return Report(level, verdict, lines, preview(d, sx + ux * start, sy + uy * start, sx + ux * end, sy + uy * end), measured)
     }
 
     /** Recorte de la foto alrededor del código con la línea medida en naranja. */
