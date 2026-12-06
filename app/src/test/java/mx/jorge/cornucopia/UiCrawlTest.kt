@@ -89,7 +89,9 @@ class UiCrawlTest {
             option.startsWith("VIEW:") -> buttons(dialog!!.window!!.decorView).first { "VIEW:${it.text}" == option }.performClick()
             else -> {
                 if (dialog != null && dialog.isShowing) dialog.dismiss()
-                buttons(activity.window.decorView).first { "BTN:${it.text}" == option }.performClick()
+                // Las horas del historial cambian entre corridas: se comparan sin dígitos.
+                val want = option.replace(Regex("[0-9]"), "#")
+                buttons(activity.window.decorView).first { "BTN:${it.text}".replace(Regex("[0-9]"), "#") == want }.performClick()
             }
         }
         idle(); Thread.sleep(40); idle()
