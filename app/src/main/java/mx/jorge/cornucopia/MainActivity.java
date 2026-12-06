@@ -1747,11 +1747,28 @@ public final class MainActivity extends Activity {
         content.addView(image, matchWrap());
 
         EditText productName = textField(item.name);
-        productName.setEnabled(false);
-        productName.setTextColor(Neu.TEXT);
+        productName.setHint("NOMBRE DEL PRODUCTO");
         content.addView(productName);
 
         EditText weight = addWeightField(content, item.weight);
+
+        // Guarda nombre y peso solo en Cornucopia (sin crear imagen en la galería).
+        Button update = accentButton("Actualizar");
+        update.setOnClickListener(v -> {
+            String newName = requireName(productName.getText().toString());
+            if (newName == null) return;
+            String newWeight = weight.getText().toString().trim();
+            if (newName.equals(item.name) && newWeight.equals(item.weight)) {
+                toast("No hay cambios.");
+                return;
+            }
+            CatalogStore.ScannedItem updated = new CatalogStore.ScannedItem(
+                    item.id, newName, item.payload, item.kind, newWeight);
+            catalog.saveScanned(updated);
+            toast("Producto actualizado.");
+            showScannedProduct(updated);
+        });
+        content.addView(update);
 
         // 1. Guardar en galería: NOMBRE-PESO.png (sin peso: NOMBRE.png).
         Button saveToGallery = secondaryButton("Guardar en galería");
