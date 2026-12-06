@@ -58,7 +58,7 @@ class DirectPrinter(context: Context) {
         val pad = 3
         val out = Bitmap.createBitmap(label.width + pad * 2, label.height + pad * 2, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
-        canvas.drawColor(android.graphics.Color.rgb(205, 181, 146))
+        canvas.drawColor(Neu.LABEL_EDGE)
         canvas.drawBitmap(label, pad.toFloat(), pad.toFloat(), null)
         label.recycle()
         return out

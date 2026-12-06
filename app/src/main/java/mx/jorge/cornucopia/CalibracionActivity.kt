@@ -65,16 +65,17 @@ class CalibracionActivity : Activity() {
     private lateinit var logText: TextView
     private val logLines = ArrayList<String>()
 
-    private val brown = Color.parseColor("#5B3A21")
-    private val brownDark = Color.parseColor("#3B2414")
-    private val cream = Color.parseColor("#F6EEDF")
-    private val ink = Color.parseColor("#2B211A")
+    // Neumórfico índigo (ver Neu).
+    private val brown = Neu.INDIGO
+    private val brownDark = Neu.TEXT
+    private val cream = Neu.BG
+    private val ink = Neu.TEXT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         history = History(this)
-        window.statusBarColor = brownDark
-        window.navigationBarColor = brownDark
+        window.statusBarColor = Neu.BG
+        window.navigationBarColor = Neu.BG
         setContentView(buildUi())
         restoreForm()
         refreshHeader()
@@ -136,7 +137,7 @@ class CalibracionActivity : Activity() {
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(brownDark)
-            background = rounded(Color.parseColor("#FFF7EA"), Color.parseColor("#E3CBA6"))
+            background = rounded(Color.parseColor("#323356"), Color.parseColor("#3D3E66"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         root.addView(recipeText, LinearLayout.LayoutParams(
@@ -206,7 +207,7 @@ class CalibracionActivity : Activity() {
             setPadding(0, dp(12), 0, dp(4))
         })
         val recipeButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        recipeButtons.addView(button("APLICAR A IMPRIMIR", Color.parseColor("#C4501A")) { applyRecipe() },
+        recipeButtons.addView(button("APLICAR A IMPRIMIR", Neu.INDIGO) { applyRecipe() },
             LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
         recipeButtons.addView(button("RESTABLECER", Color.parseColor("#8A6A52")) { confirmResetRecipe() },
             LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
@@ -226,7 +227,7 @@ class CalibracionActivity : Activity() {
             typeface = Typeface.MONOSPACE
             setTextColor(ink)
             setTextIsSelectable(true)
-            background = rounded(Color.WHITE, Color.parseColor("#C9B79F"))
+            background = rounded(Color.parseColor("#28293F"), Color.parseColor("#22233A"))
             setPadding(dp(8), dp(6), dp(8), dp(6))
             text = "—"
         }
@@ -288,13 +289,13 @@ class CalibracionActivity : Activity() {
         val mode = PrintSettings.labelMode(this)
         labelButtons.forEach { (value, b) -> b.background = selectorBg(value == mode) }
         symButtons.forEach { (value, b) -> b.background = selectorBg(value == symbology) }
-        labelButtons.forEach { (value, b) -> b.setTextColor(if (value == mode) Color.WHITE else brownDark) }
-        symButtons.forEach { (value, b) -> b.setTextColor(if (value == symbology) Color.WHITE else brownDark) }
+        labelButtons.forEach { (value, b) -> b.setTextColor(if (value == mode) Color.WHITE else Neu.TEXT) }
+        symButtons.forEach { (value, b) -> b.setTextColor(if (value == symbology) Color.WHITE else Neu.TEXT) }
     }
 
     private fun selectorBg(active: Boolean) =
-        if (active) rounded(Color.parseColor("#E8711F"), Color.parseColor("#B24414"))
-        else rounded(Color.parseColor("#FFFAF1"), Color.parseColor("#CDB592"))
+        if (active) rounded(Neu.INDIGO, Color.parseColor("#5850CC"))
+        else rounded(Color.parseColor("#35365C"), Color.parseColor("#3D3E66"))
 
     private fun defaultCode(sym: Symbology) =
         if (sym == Symbology.EAN) "0201088030402" else "2503524008490007320"
@@ -380,7 +381,7 @@ class CalibracionActivity : Activity() {
         this.text = text
         textSize = 12f
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(brown)
+        setTextColor(Neu.LAVENDER)
         setPadding(0, dp(10), 0, dp(2))
     }
 
@@ -392,8 +393,9 @@ class CalibracionActivity : Activity() {
             this.hint = hint
             textSize = 17f
             setTextColor(ink)
+            setHintTextColor(Neu.HINT)
             setSingleLine(true)
-            background = rounded(Color.WHITE, Color.parseColor("#C9B79F"))
+            background = rounded(Color.parseColor("#28293F"), Color.parseColor("#22233A"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         parent.addView(edit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -414,9 +416,13 @@ class CalibracionActivity : Activity() {
 
     private fun button(text: String, color: Int, onClick: () -> Unit) = Button(this).apply {
         this.text = text
-        setTextColor(Color.WHITE)
+        // Índigo = acción; marrón claro de antes = tecla de goma oscura; verde/rojo se quedan.
+        val dark = color == Color.parseColor("#8A6A52")
+        setTextColor(if (dark) Neu.TEXT else Color.WHITE)
         typeface = Typeface.DEFAULT_BOLD
-        background = rounded(color, color)
+        background = if (dark) rounded(Color.parseColor("#35365C"), Color.parseColor("#3D3E66"))
+            else rounded(color, color)
+        stateListAnimator = null
         setPadding(dp(16), dp(8), dp(16), dp(8))
         setOnClickListener { onClick() }
     }
@@ -506,7 +512,7 @@ class CalibracionActivity : Activity() {
         } catch (e: Exception) {
             preview.setImageDrawable(null)
             countText.text = e.message ?: "Revisa los valores."
-            countText.setTextColor(Color.parseColor("#A0281E"))
+            countText.setTextColor(Neu.BAD)
             printButton.isEnabled = false
         }
     }
@@ -618,11 +624,11 @@ class CalibracionActivity : Activity() {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 background = rounded(
                     when (entry.reads) {
-                        true -> Color.parseColor("#DCEFD8")
-                        false -> Color.parseColor("#F4D6D2")
-                        null -> Color.WHITE
+                        true -> Color.parseColor("#2F4A43")
+                        false -> Color.parseColor("#4D2F3E")
+                        null -> Color.parseColor("#323356")
                     },
-                    Color.parseColor("#C9B79F")
+                    Color.parseColor("#3D3E66")
                 )
             }
             row.addView(TextView(this).apply {
@@ -634,7 +640,7 @@ class CalibracionActivity : Activity() {
             row.addView(TextView(this).apply {
                 text = "${entry.payload} · ${format.format(Date(entry.time))}"
                 textSize = 12f
-                setTextColor(Color.parseColor("#6B5A4C"))
+                setTextColor(Neu.MUTED)
             })
             val buttons = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL

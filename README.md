@@ -1,8 +1,14 @@
-# Cornucopia 1.15
+# Cornucopia 1.16
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.16
+
+- **Estilo neumórfico índigo** en toda la app: fondo de goma oscura, teclas elevadas con luz arriba y sombra abajo (se hunden al tocarlas), campos hundidos, ventanas emergentes índigo, inicio con íconos en pozos hundidos, Calibración y widget en el mismo estilo.
+- **Ícono nuevo**: la misma concha en tonos índigo, en relieve sobre fondo índigo oscuro.
+- **T2**: campos de solo lectura IMPORTE (5 cifras) y código completo, calculados mientras escribes, como en T3.
 
 ## Cambios de la 1.15
 

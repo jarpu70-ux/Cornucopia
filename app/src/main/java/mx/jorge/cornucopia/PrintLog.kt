@@ -140,7 +140,7 @@ object PrintLog {
             val pad = 4
             val out = Bitmap.createBitmap(label.width + pad * 2, label.height + pad * 2, Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            c.drawColor(Color.rgb(200, 190, 175))
+            c.drawColor(Neu.LABEL_EDGE)
             c.drawBitmap(label, pad.toFloat(), pad.toFloat(), Paint())
             label.recycle()
             lastImageFile(context).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }

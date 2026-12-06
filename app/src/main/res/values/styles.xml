@@ -1,12 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <!-- Neumórfico índigo: goma oscura con teclas elevadas. -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">@color/nacar_orange</item>
-        <item name="android:navigationBarColor">@color/nacar_ink_dark</item>
-        <item name="android:statusBarColor">@color/nacar_ink_dark</item>
+        <item name="android:colorAccent">@color/neu_lavender</item>
+        <item name="android:colorPrimary">@color/neu_indigo</item>
+        <item name="android:colorControlActivated">@color/neu_lavender</item>
+        <item name="android:textColorPrimary">@color/neu_text</item>
+        <item name="android:textColorSecondary">@color/neu_muted</item>
+        <item name="android:navigationBarColor">@color/neu_bg</item>
+        <item name="android:statusBarColor">@color/neu_bg</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">@color/nacar_background</item>
+        <item name="android:windowBackground">@color/neu_bg</item>
+        <item name="android:colorBackground">@color/neu_bg</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:alertDialogTheme">@style/NeuDialog</item>
+    </style>
+
+    <style name="NeuDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_neu</item>
+        <item name="android:colorBackground">@color/neu_bg</item>
+        <item name="android:colorAccent">@color/neu_lavender</item>
+        <item name="android:textColorPrimary">@color/neu_text</item>
+        <item name="android:textColorSecondary">@color/neu_muted</item>
+        <item name="android:textColorAlertDialogListItem">@color/neu_text</item>
+        <item name="android:colorControlActivated">@color/neu_lavender</item>
     </style>
 </resources>

@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(24), dp(20), dp(32));
-        content.setBackgroundColor(Color.rgb(246, 238, 223));
+        content.setBackgroundColor(Neu.BG);
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo_nautilus);
@@ -148,13 +148,13 @@ public final class MainActivity extends Activity {
         title.setTextSize(28f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setLetterSpacing(.08f);
-        title.setTextColor(Color.rgb(58, 36, 21));
+        title.setTextColor(Neu.TEXT);
         title.setGravity(Gravity.CENTER_HORIZONTAL);
         title.setPadding(0, 0, 0, dp(4));
         content.addView(title, matchWrap());
 
         TextView intro = body("Genera, guarda e imprime tus códigos.");
-        intro.setTextColor(Color.rgb(107, 74, 51));
+        intro.setTextColor(Neu.MUTED);
         intro.setGravity(Gravity.CENTER);
         content.addView(intro);
 
@@ -162,9 +162,15 @@ public final class MainActivity extends Activity {
 
         PrintLog.Request last = PrintLog.lastRequest(this);
         if (last != null) {
-            Button repeat = accentButton("Repetir última impresión\n" + lastLabel(last));
+            Button repeat = primaryButton("Repetir última impresión\n" + lastLabel(last));
             repeat.setTextSize(13f);
             repeat.setMaxLines(2);
+            android.graphics.drawable.Drawable icon = getDrawable(R.drawable.ic_repeat).mutate();
+            icon.setTint(Color.WHITE);
+            icon.setBounds(0, 0, dp(22), dp(22));
+            repeat.setCompoundDrawablesRelative(icon, null, null, null);
+            repeat.setCompoundDrawablePadding(dp(12));
+            repeat.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             repeat.setOnClickListener(v -> repeatLastPrint());
             content.addView(repeat);
         }
@@ -205,9 +211,29 @@ public final class MainActivity extends Activity {
         Button restore = secondaryButton("Restaurar\noriginal");
         restore.setOnClickListener(v -> confirmRestore());
 
+        tile(t1, R.drawable.ic_barcode);
+        tile(t12, R.drawable.ic_barcode);
+        tile(t2, R.drawable.ic_barcode);
+        tile(t3, R.drawable.ic_barcode);
+        tile(scannedCatalog, R.drawable.ic_grid);
+        tile(scannerButton, R.drawable.ic_scan);
+        tile(history, R.drawable.ic_clock);
+        tile(calibration, R.drawable.ic_sliders);
+        tile(backup, R.drawable.ic_cloud);
+        tile(trash, R.drawable.ic_trash);
+        tile(restore, R.drawable.ic_restore);
         addGrid(content, t1, t12, t2, t3, scannedCatalog, scannerButton, history,
                 calibration, backup, trash, restore);
         setScreen(content);
+    }
+
+    /** Botón del inicio: tecla de goma con su ícono en un pozo hundido. */
+    private void tile(Button b, int iconRes) {
+        b.setBackground(Neu.button(this, false, 20f));
+        b.setTextColor(Neu.TEXT);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(Neu.iconWell(this, iconRes), null, null, null);
+        b.setCompoundDrawablePadding(dp(10));
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
     }
 
     /** Botones en dos columnas. */
@@ -219,10 +245,11 @@ public final class MainActivity extends Activity {
                 Button b = buttons[j];
                 b.setMaxLines(2);
                 b.setTextSize(13f);
-                b.setMinHeight(dp(60));
-                b.setPadding(dp(6), dp(8), dp(6), dp(8));
+                b.setMinHeight(dp(70));
+                int m = Neu.marginPx(this);
+                b.setPadding(m + dp(8), m + dp(6), m + dp(6), m + dp(6));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                lp.setMargins(j == i ? 0 : dp(5), dp(4), j == i ? dp(5) : 0, dp(6));
+                lp.setMargins(0, 0, 0, 0);
                 row.addView(b, lp);
             }
             if (buttons.length - i == 1) {
@@ -266,7 +293,7 @@ public final class MainActivity extends Activity {
                 content.addView(item);
                 TextView details = body(upper(entry.details));
                 details.setTextSize(11f);
-                details.setTextColor(entry.ok ? Color.rgb(107, 74, 51) : Color.rgb(196, 80, 26));
+                details.setTextColor(entry.ok ? Neu.MUTED : Neu.WARN);
                 details.setPadding(dp(6), 0, dp(6), dp(6));
                 content.addView(details);
                 PrintLog.Request r = entry.request;
@@ -417,10 +444,10 @@ public final class MainActivity extends Activity {
 
     private int levelColor(BarcodeImage.Level level) {
         switch (level) {
-            case OK: return Color.rgb(47, 107, 58);
-            case WARN: return Color.rgb(176, 98, 18);
-            case BAD: return Color.rgb(160, 40, 30);
-            default: return Color.rgb(58, 36, 21);
+            case OK: return Neu.OK;
+            case WARN: return Neu.WARN;
+            case BAD: return Neu.BAD;
+            default: return Neu.TEXT;
         }
     }
 
@@ -433,7 +460,7 @@ public final class MainActivity extends Activity {
         TextView auto = body(CatalogBackup.lastAutoBackupText(this));
         auto.setTextSize(12f);
         auto.setTypeface(Typeface.DEFAULT_BOLD);
-        auto.setTextColor(Color.rgb(107, 74, 51));
+        auto.setTextColor(Neu.MUTED);
         content.addView(auto);
         content.addView(body("La app guarda sola una copia al día en Descargas/Cornucopia cuando el catálogo cambia."));
 
@@ -692,8 +719,8 @@ public final class MainActivity extends Activity {
         EditText field = textField("");
         field.setEnabled(false);
         field.setFocusable(false);
-        field.setTextColor(Color.rgb(42, 26, 15));
-        field.setBackgroundColor(Color.rgb(243, 234, 217));
+        field.setTextColor(Neu.LAVENDER);
+        field.setBackground(Neu.field(this));
         return field;
     }
 
@@ -717,8 +744,8 @@ public final class MainActivity extends Activity {
         EditText verifier = textField("");
         verifier.setEnabled(false);
         verifier.setFocusable(false);
-        verifier.setTextColor(Color.rgb(42, 26, 15));
-        verifier.setBackgroundColor(Color.rgb(243, 234, 217));
+        verifier.setTextColor(Neu.TEXT);
+        verifier.setBackground(Neu.field(this));
         content.addView(verifier);
         Runnable updateVerifier = () -> {
             try {
@@ -820,7 +847,7 @@ public final class MainActivity extends Activity {
         EditText measure = numericField("Cuarto campo · 5 dígitos", isNew ? "" : product.measure);
         EditText verifier = numericField("Verificador automático", "");
         verifier.setEnabled(false);
-        verifier.setTextColor(Color.rgb(42, 26, 15));
+        verifier.setTextColor(Neu.TEXT);
         EditText suffix = caseSensitiveTextField(isNew ? "" : product.suffix);
         suffix.setHint("SUFIJO · 1 CARÁCTER");
         content.addView(name);
@@ -1057,6 +1084,35 @@ public final class MainActivity extends Activity {
         content.addView(second);
         content.addView(third);
 
+        // Como en T3: importe y código completo de solo lectura, calculados al escribir.
+        EditText amount = readOnlyField();
+        EditText full = readOnlyField();
+        content.addView(amount);
+        content.addView(full);
+        Runnable update = () -> {
+            String b = second.getText().toString().trim();
+            String c = third.getText().toString().trim();
+            try {
+                amount.setText("IMPORTE: " + FormulaEngine.calculateT2(b, c, "0000000").amountDigits);
+            } catch (Exception incomplete) {
+                amount.setText(b.isEmpty() || c.isEmpty() ? "IMPORTE: —————" : "IMPORTE: NO VÁLIDO");
+            }
+            try {
+                full.setText(FormulaEngine.calculateT2(b, c, first.getText().toString().trim()).finalCode);
+            } catch (Exception incomplete) {
+                full.setText("CÓDIGO: —");
+            }
+        };
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { update.run(); }
+        };
+        first.addTextChangedListener(watcher);
+        second.addTextChangedListener(watcher);
+        third.addTextChangedListener(watcher);
+        update.run();
+
         Button reset = secondaryButton("Restablecer valores originales");
         reset.setOnClickListener(v -> {
             CatalogStore.T2Item original = isNew ? null : catalog.getOriginalT2(product.id);
@@ -1122,7 +1178,7 @@ public final class MainActivity extends Activity {
                 ? caseSensitiveTextField(displayCode)
                 : textField(displayCode);
         code.setEnabled(false);
-        code.setTextColor(Color.rgb(42, 26, 15));
+        code.setTextColor(Neu.TEXT);
         code.setTextSize(16f);
         code.setGravity(Gravity.CENTER);
         content.addView(code);
@@ -1159,13 +1215,13 @@ public final class MainActivity extends Activity {
         TextView verified = body("Verificación correcta");
         verified.setText("VERIFICACIÓN CORRECTA: LA IMAGEN REPRESENTA EXACTAMENTE "
                 + displayCode + ".");
-        verified.setTextColor(Color.rgb(40, 105, 64));
+        verified.setTextColor(Neu.OK);
         content.addView(verified);
 
         ImageView image = new ImageView(this);
         image.setImageBitmap(bitmap);
         image.setAdjustViewBounds(true);
-        image.setBackgroundColor(Color.WHITE);
+        image.setBackground(labelBackground());
         image.setPadding(dp(8), dp(12), dp(8), dp(12));
         content.addView(image, matchWrap());
 
@@ -1250,9 +1306,9 @@ public final class MainActivity extends Activity {
                     : "⚠ QUEDAN " + left + " ETIQUETAS · TEN UN ROLLO NUEVO A LA MANO");
             low.setTextSize(13f);
             low.setTypeface(Typeface.DEFAULT_BOLD);
-            low.setTextColor(Color.WHITE);
+            low.setTextColor(Neu.WARN);
             low.setGravity(Gravity.CENTER);
-            low.setBackgroundResource(R.drawable.button_primary);
+            low.setBackground(Neu.card(this, 18f, 12f));
             LinearLayout.LayoutParams lowParams = matchWrap();
             lowParams.setMargins(0, dp(8), 0, 0);
             content.addView(low, lowParams);
@@ -1260,7 +1316,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.field_metal);
+        card.setBackground(Neu.card(this));
         LinearLayout.LayoutParams cardParams = matchWrap();
         cardParams.setMargins(0, dp(8), 0, dp(6));
         content.addView(card, cardParams);
@@ -1268,7 +1324,7 @@ public final class MainActivity extends Activity {
         TextView status = body(PrinterStatusStore.compactLine(this));
         status.setTextSize(14f);
         status.setTypeface(Typeface.DEFAULT_BOLD);
-        status.setTextColor(Color.rgb(58, 36, 21));
+        status.setTextColor(Neu.TEXT);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, 0, 0, 0);
         status.setOnClickListener(v -> showAlert("Impresora", PrinterStatusStore.describe(this)));
@@ -1281,7 +1337,8 @@ public final class MainActivity extends Activity {
             bar.setMax(100);
             bar.setProgress((int) Math.round(fraction * 100));
             bar.setProgressTintList(android.content.res.ColorStateList.valueOf(
-                    PrinterStatusStore.rollIsLow(this) ? Color.rgb(196, 80, 26) : Color.rgb(232, 113, 31)));
+                    PrinterStatusStore.rollIsLow(this) ? Neu.WARN : Neu.INDIGO));
+            bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Neu.TRACK));
             LinearLayout.LayoutParams barParams = matchWrap();
             barParams.setMargins(0, dp(4), 0, 0);
             card.addView(bar, barParams);
@@ -1292,7 +1349,7 @@ public final class MainActivity extends Activity {
                 + (PrinterLink.isOpen() ? " · CONECTADA" : ""));
         when.setTextSize(11f);
         when.setGravity(Gravity.CENTER);
-        when.setTextColor(Color.rgb(107, 74, 51));
+        when.setTextColor(Neu.MUTED);
         when.setPadding(0, dp(2), 0, 0);
         card.addView(when);
 
@@ -1302,7 +1359,7 @@ public final class MainActivity extends Activity {
                 TextView ask = body("¿De qué tamaño es este rollo? La app lo recordará.");
                 ask.setTextSize(12f);
                 ask.setTypeface(Typeface.DEFAULT_BOLD);
-                ask.setTextColor(Color.rgb(196, 80, 26));
+                ask.setTextColor(Neu.WARN);
                 ask.setPadding(0, dp(8), 0, 0);
                 card.addView(ask);
                 LinearLayout row = new LinearLayout(this);
@@ -1331,7 +1388,7 @@ public final class MainActivity extends Activity {
 
         Button refresh = secondaryButton("Actualizar");
         refresh.setTextSize(12f);
-        refresh.setMinHeight(dp(40));
+        refresh.setMinHeight(dp(56));
         refresh.setOnClickListener(v -> withBluetoothPermission(() -> {
             refresh.setEnabled(false);
             refresh.setText("CONECTANDO…");
@@ -1345,7 +1402,7 @@ public final class MainActivity extends Activity {
             // La conexión se queda abierta 3 min tras imprimir; esto la suelta para la app NIIMBOT.
             Button free = secondaryButton("Soltar");
             free.setTextSize(12f);
-            free.setMinHeight(dp(40));
+            free.setMinHeight(dp(56));
             free.setOnClickListener(v -> {
                 PrinterLink.release();
                 toast("Impresora liberada.");
@@ -1380,7 +1437,7 @@ public final class MainActivity extends Activity {
             TextView searchLabel = body("Buscar por nombre o por peso (± 20)");
             searchLabel.setTextSize(12f);
             searchLabel.setTypeface(Typeface.DEFAULT_BOLD);
-            searchLabel.setTextColor(Color.rgb(107, 74, 51));
+            searchLabel.setTextColor(Neu.MUTED);
             searchLabel.setPadding(0, 0, 0, dp(6));
             content.addView(searchLabel);
 
@@ -1403,7 +1460,7 @@ public final class MainActivity extends Activity {
             TextView listLabel = body("Todos los productos · peso de menor a mayor");
             listLabel.setTextSize(12f);
             listLabel.setTypeface(Typeface.DEFAULT_BOLD);
-            listLabel.setTextColor(Color.rgb(107, 74, 51));
+            listLabel.setTextColor(Neu.MUTED);
             listLabel.setPadding(0, dp(10), 0, dp(4));
             content.addView(listLabel);
 
@@ -1446,7 +1503,7 @@ public final class MainActivity extends Activity {
         if (byWeight.isEmpty() && byName.isEmpty()) {
             TextView none = body(numeric ? "Sin productos dentro de ± 20 ni con ese número."
                     : "Ningún producto con ese nombre.");
-            none.setTextColor(Color.rgb(107, 74, 51));
+            none.setTextColor(Neu.MUTED);
             results.addView(none);
             return;
         }
@@ -1470,7 +1527,7 @@ public final class MainActivity extends Activity {
         field.setHint("BUSCAR POR NOMBRE O CÓDIGO");
         content.addView(field);
         TextView none = body("Ningún producto coincide.");
-        none.setTextColor(Color.rgb(107, 74, 51));
+        none.setTextColor(Neu.MUTED);
         none.setVisibility(View.GONE);
         content.addView(none);
         field.addTextChangedListener(new TextWatcher() {
@@ -1603,13 +1660,13 @@ public final class MainActivity extends Activity {
         ImageView image = new ImageView(this);
         image.setImageBitmap(bitmap);
         image.setAdjustViewBounds(true);
-        image.setBackgroundColor(Color.WHITE);
+        image.setBackground(labelBackground());
         image.setPadding(dp(8), dp(12), dp(8), dp(12));
         content.addView(image, matchWrap());
 
         EditText productName = textField(item.name);
         productName.setEnabled(false);
-        productName.setTextColor(Color.rgb(42, 26, 15));
+        productName.setTextColor(Neu.TEXT);
         content.addView(productName);
 
         EditText weight = addWeightField(content, item.weight);
@@ -1713,14 +1770,14 @@ public final class MainActivity extends Activity {
 
         TextView recipeText = body(recipe + "\nASÍ SALDRÁ: LA ORILLA OSCURA ES EL BORDE DE LA ETIQUETA.");
         recipeText.setTextSize(11f);
-        recipeText.setTextColor(Color.rgb(107, 74, 51));
+        recipeText.setTextColor(Neu.MUTED);
         box.addView(recipeText);
         if (!PrinterStatusStore.hasData(this)) {
             TextView warn = body("SIN DATOS DE LA IMPRESORA: LA VISTA PREVIA SUPONE "
                     + PrintSettings.printer(this).getDisplayName().toUpperCase(Locale.ROOT)
                     + " Y ETIQUETA DE " + PrintSettings.effectiveLabelMm(this) + " MM.");
             warn.setTextSize(11f);
-            warn.setTextColor(Color.rgb(196, 80, 26));
+            warn.setTextColor(Neu.WARN);
             box.addView(warn);
         }
         if (PrinterStatusStore.rollIsLow(this)) {
@@ -1729,7 +1786,7 @@ public final class MainActivity extends Activity {
                     : "⚠ QUEDAN " + left + " ETIQUETAS EN EL ROLLO.");
             warn.setTextSize(12f);
             warn.setTypeface(Typeface.DEFAULT_BOLD);
-            warn.setTextColor(Color.rgb(196, 80, 26));
+            warn.setTextColor(Neu.WARN);
             box.addView(warn);
         }
 
@@ -1742,7 +1799,7 @@ public final class MainActivity extends Activity {
 
         if (repeatDensities != null && repeatDensities.length > 0) {
             Button again = densityButton("REPETIR", dialog, spec, repeatDensities, base,
-                    accentButton("REPETIR · " + new PrintLog.Request("", "", "", kind, t12, repeatDensities).densitiesText()));
+                    primaryButton("REPETIR · " + new PrintLog.Request("", "", "", kind, t12, repeatDensities).densitiesText()));
             again.setLayoutParams(matchWrap());
             box.addView(again);
         }
@@ -1754,12 +1811,13 @@ public final class MainActivity extends Activity {
         // Densidad sugerida: la de la receta (impresora × etiqueta × código).
         boolean recommendD2 = Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128) == 2;
         boolean quiet = repeatDensities != null;
+        // La sugerida va en índigo (salvo cuando REPETIR ya es la tecla índigo).
         row.addView(densityButton("D1", dialog, spec, new int[]{1}, base,
-                recommendD2 || quiet ? primaryButton(recommendD2 ? "D1" : "D1\nSUGERIDA")
-                        : accentButton("D1\nSUGERIDA")));
+                recommendD2 ? secondaryButton("D1")
+                        : quiet ? accentButton("D1\nSUGERIDA") : primaryButton("D1\nSUGERIDA")));
         row.addView(densityButton("D2", dialog, spec, new int[]{2}, base,
-                !recommendD2 || quiet ? primaryButton(recommendD2 ? "D2\nSUGERIDA" : "D2")
-                        : accentButton("D2\nSUGERIDA")));
+                !recommendD2 ? secondaryButton("D2")
+                        : quiet ? accentButton("D2\nSUGERIDA") : primaryButton("D2\nSUGERIDA")));
         row.addView(densityButton("D1 & 2", dialog, spec, new int[]{1, 2}, base, secondaryButton("D1 & 2")));
         dialog.show();
     }
@@ -1768,13 +1826,14 @@ public final class MainActivity extends Activity {
                                  int[] densities, PrintLog.Request base, Button button) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        params.setMargins(dp(4), dp(6), dp(4), dp(9));
+        params.setMargins(0, dp(2), 0, dp(2));
         button.setLayoutParams(params);
-        button.setMinHeight(dp(64));
+        button.setMinHeight(dp(74));
         boolean twoLines = button.getText().toString().contains("\n");
         button.setTextSize(twoLines ? 13f : (label.length() > 2 ? 14f : 17f));
         button.setMaxLines(2);
-        button.setPadding(dp(4), dp(10), dp(4), dp(10));
+        int m = Neu.marginPx(this);
+        button.setPadding(m + dp(2), m + dp(8), m + dp(2), m + dp(8));
         final PrintLog.Request request = new PrintLog.Request(base.name, base.payload, base.displayCode,
                 base.kind, base.t12, densities.clone(), base.original);
         button.setOnClickListener(v -> {
@@ -2086,13 +2145,13 @@ public final class MainActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(24), dp(20), dp(32));
-        content.setBackgroundColor(Color.rgb(246, 238, 223));
+        content.setBackgroundColor(Neu.BG);
 
         TextView heading = new TextView(this);
         heading.setText(upper(title));
         heading.setTextSize(22f);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
-        heading.setTextColor(Color.rgb(58, 36, 21));
+        heading.setTextColor(Neu.TEXT);
         heading.setGravity(Gravity.CENTER_HORIZONTAL);
         heading.setPadding(0, 0, 0, dp(18));
         content.addView(heading, matchWrap());
@@ -2102,7 +2161,7 @@ public final class MainActivity extends Activity {
     private void setScreen(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(246, 238, 223));
+        scroll.setBackgroundColor(Neu.BG);
         scroll.addView(content, matchWrap());
         setContentView(scroll);
     }
@@ -2111,7 +2170,7 @@ public final class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(upper(text));
         view.setTextSize(14f);
-        view.setTextColor(Color.rgb(58, 36, 21));
+        view.setTextColor(Neu.TEXT);
         view.setLineSpacing(0f, 1.15f);
         view.setPadding(0, 0, 0, dp(14));
         return view;
@@ -2125,7 +2184,7 @@ public final class MainActivity extends Activity {
         row.setMinimumHeight(dp(52));
 
         EditText weight = decimalField("Peso", value);
-        weight.setHintTextColor(Color.rgb(170, 146, 122));
+        weight.setHintTextColor(Neu.HINT);
         weight.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) weight.setHint("");
             else if (weight.getText().toString().trim().isEmpty()) weight.setHint("PESO");
@@ -2139,7 +2198,7 @@ public final class MainActivity extends Activity {
         TextView kg = new TextView(this);
         kg.setText("KG");
         kg.setTextSize(14f);
-        kg.setTextColor(Color.rgb(58, 36, 21));
+        kg.setTextColor(Neu.TEXT);
         kg.setTypeface(Typeface.DEFAULT_BOLD);
         kg.setGravity(Gravity.CENTER);
         kg.setPadding(dp(8), 0, 0, 0);
@@ -2171,11 +2230,10 @@ public final class MainActivity extends Activity {
         field.setText(upper(value));
         field.setAllCaps(true);
         field.setTextSize(16f);
-        field.setTextColor(Color.rgb(42, 26, 15));
-        field.setHintTextColor(Color.rgb(140, 112, 88));
+        field.setTextColor(Neu.TEXT);
+        field.setHintTextColor(Neu.HINT);
         field.setSingleLine(true);
-        field.setBackgroundResource(R.drawable.field_metal);
-        field.setPadding(dp(15), dp(11), dp(15), dp(11));
+        field.setBackground(Neu.field(this));
         LinearLayout.LayoutParams params = matchWrap();
         params.setMargins(0, 0, 0, dp(12));
         field.setLayoutParams(params);
@@ -2189,30 +2247,43 @@ public final class MainActivity extends Activity {
         return field;
     }
 
+    /** Tecla índigo: acción principal. */
     private Button primaryButton(String text) {
-        return styledButton(text, R.drawable.button_primary, Color.WHITE);
+        return styledButton(text, true, Color.WHITE);
     }
 
+    /** Tecla de goma oscura. */
     private Button secondaryButton(String text) {
-        return styledButton(text, R.drawable.button_secondary, Color.rgb(58, 36, 21));
+        return styledButton(text, false, Neu.TEXT);
     }
 
+    /** Tecla de goma oscura con letra lavanda (resaltada). */
     private Button accentButton(String text) {
-        return styledButton(text, R.drawable.button_accent, Color.WHITE);
+        return styledButton(text, false, Neu.LAVENDER);
     }
 
-    private Button styledButton(String text, int background, int textColor) {
+    /** Fondo blanco redondeado para mostrar etiquetas y códigos sobre el fondo oscuro. */
+    private android.graphics.drawable.Drawable labelBackground() {
+        android.graphics.drawable.GradientDrawable white = new android.graphics.drawable.GradientDrawable();
+        white.setColor(Color.WHITE);
+        white.setCornerRadius(dp(12));
+        return white;
+    }
+
+    private Button styledButton(String text, boolean accent, int textColor) {
         Button button = new Button(this);
         button.setText(upper(text));
         button.setTextSize(14f);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(textColor);
-        button.setBackgroundResource(background);
+        button.setBackground(Neu.button(this, accent));
         button.setAllCaps(true);
-        button.setMinHeight(dp(48));
-        button.setElevation(dp(3));
+        button.setMinHeight(dp(62));
+        // La sombra la dibuja el fondo; sin la elevación de Material.
+        button.setStateListAnimator(null);
+        button.setElevation(0);
         LinearLayout.LayoutParams params = matchWrap();
-        params.setMargins(0, dp(6), 0, dp(9));
+        params.setMargins(0, dp(2), 0, dp(2));
         button.setLayoutParams(params);
         return button;
     }

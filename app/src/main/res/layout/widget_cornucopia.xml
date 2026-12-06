@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:maxLines="1"
         android:ellipsize="end"
-        android:textColor="#3A2415"
+        android:textColor="#ECEBF7"
         android:textSize="12sp"
         android:textStyle="bold" />
 
@@ -22,7 +22,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:maxLines="1"
-        android:textColor="#C4501A"
+        android:textColor="#F2A65A"
         android:textSize="11sp"
         android:textStyle="bold"
         android:visibility="gone" />
@@ -46,7 +46,7 @@
         android:layout_marginTop="4dp"
         android:maxLines="3"
         android:ellipsize="end"
-        android:textColor="#5B3A21"
+        android:textColor="#ABAACB"
         android:textSize="10sp" />
 
     <Button

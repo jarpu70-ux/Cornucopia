@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="nacar_background">#F6EEDF</color>
-    <color name="nacar_ink">#3A2415</color>
-    <color name="nacar_ink_dark">#2A1409</color>
-    <color name="nacar_orange">#E8711F</color>
-    <color name="nacar_brown">#5B3A21</color>
+    <color name="neu_bg">#2C2D4A</color>
+    <color name="neu_text">#ECEBF7</color>
+    <color name="neu_muted">#ABAACB</color>
+    <color name="neu_lavender">#A9A4F5</color>
+    <color name="neu_indigo">#6C64E3</color>
+    <color name="neu_warn">#F2A65A</color>
 </resources>
