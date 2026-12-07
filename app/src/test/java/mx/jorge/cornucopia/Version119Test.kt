@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
-/** 1.19: ubicación en el respaldo, COMBINAR sin perder productos, fotos y coincidencias. */
+/** Cornucopia 1.19: ubicación en el respaldo, COMBINAR sin perder productos, fotos y coincidencias. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
