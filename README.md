@@ -8,6 +8,7 @@ en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se insta
 
 - **T1.3**: mismos campos que T1 (código 7, precio 6, peso 5) pero como las etiquetas NO PLU: verificador GS1 módulo 10 (de izquierda a derecha ×1, ×3, ×1…; ej. 250353800300000750 → 7) y armado START C → 9 pares → CODE B → último dígito, en el PNG y en la impresión directa. Muestra el dígito verificador y el código completo mientras escribes. Empieza vacía; entra en respaldo, papelera, búsqueda e historial.
 - DETALLES reconoce T1.3.
+- **1.18.1**: T1 ahora se arma igual que las etiquetas «PLU:»: START B → primer dígito → CODE C → 9 pares (antes START A), en el PNG y en la impresión directa. El número y el verificador de T1 no cambian. T1.2 (impresión directa) y el Catálogo siguen como estaban.
 
 ## Cambios de la 1.17
 

@@ -82,18 +82,20 @@ object CodeDetails {
 
         // ------------------------------------------------ armado
         if (kind == BarcodeKind.CODE128) {
+            val t1 = runCatching { Code128Codec.encodeStartB(payload).symbols.toList() }.getOrNull()
             val normal = runCatching { Code128Codec.encode(payload).symbols.toList() }.getOrNull()
             val original = runCatching { Code128Codec.encodeT12Digits(payload).symbols.toList() }.getOrNull()
             if (symbols == null) {
                 out.add(Line(Level.INFO, "ARMADO: LA CÁMARA SOLO ENTREGA EL CONTENIDO, NO LAS BARRAS. " +
                     "TOCA «VER ARMADO CON FOTO» PARA MEDIRLAS."))
-                if (normal != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1: ${describe(normal)}"))
-                if (original != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1.2 / T1.3 / T3: ${describe(original)}"))
+                if (t1 != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1 (PLU): ${describe(t1)}"))
+                if (original != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1.3 / T3 (NO PLU): ${describe(original)}"))
             } else {
                 out.add(Line(Level.INFO, "ARMADO MEDIDO: ${describe(symbols)}"))
                 when (symbols) {
+                    t1 -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1 (ETIQUETAS «PLU:»)."))
                     original -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1.3, T3 Y EL PNG DE T1.2."))
-                    normal -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1 (Y QUE LA IMPRESIÓN DIRECTA DE T1.2)."))
+                    normal -> out.add(Line(Level.OK, "MISMO ARMADO QUE LA IMPRESIÓN DIRECTA DE T1.2."))
                     else -> out.add(Line(Level.WARN, "ARMADO DISTINTO AL DE T1, T1.2, T1.3 Y T3: HECHO CON OTRO SISTEMA."))
                 }
             }

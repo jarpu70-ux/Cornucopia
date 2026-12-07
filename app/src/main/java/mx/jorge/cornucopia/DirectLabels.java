@@ -61,6 +61,12 @@ public final class DirectLabels {
      */
     public static Spec forBarcode(String payload, String displayCode, BarcodeKind kind, boolean t12,
                                   boolean original) throws Exception {
+        return forBarcode(payload, displayCode, kind, t12, original, false);
+    }
+
+    /** @param startB true = armado de T1 (etiquetas "PLU:"): START B, 1 dígito, CODE C, pares. */
+    public static Spec forBarcode(String payload, String displayCode, BarcodeKind kind, boolean t12,
+                                  boolean original, boolean startB) throws Exception {
         switch (kind) {
             case CODE128: {
                 // T1.2 se imprime con el CODE 128 normal (el de Calibración): el lector entrega
@@ -69,6 +75,7 @@ public final class DirectLabels {
                 // El PNG y la impresión con NIIMBOT siguen usando el patrón T1.2 original.
                 Code128Codec.Encoded encoded = original
                         ? Code128Codec.encodeT12Digits(payload)
+                        : startB ? Code128Codec.encodeStartB(payload)
                         : Code128Codec.encode(payload);
                 String verified = Code128Codec.decodeAndValidate(encoded.symbols);
                 if (!payload.equals(verified)) {

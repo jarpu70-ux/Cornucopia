@@ -111,6 +111,24 @@ public final class Code128Codec {
     }
 
     /**
+     * Armado de las etiquetas "PLU:" (T1): START B, el primer dígito, CODE C y el resto en
+     * pares. Igual que [encodeDigits] pero con START B en lugar de START A (mismo valor del
+     * dígito; cambian la barra de inicio y el checksum). Requiere una cantidad impar de dígitos.
+     */
+    public static Encoded encodeStartB(String payload) {
+        if (payload == null || !payload.matches("[0-9]+") || payload.length() % 2 != 1) {
+            throw new IllegalArgumentException("T1 requiere una cantidad impar de dígitos.");
+        }
+        List<Integer> dataCodes = new ArrayList<>();
+        dataCodes.add(codeAB(payload.charAt(0)));
+        if (payload.length() > 1) dataCodes.add(CODE_C);
+        for (int i = 1; i < payload.length(); i += 2) {
+            dataCodes.add(Integer.parseInt(payload.substring(i, i + 2)));
+        }
+        return finishEncoding(payload, START_B, dataCodes);
+    }
+
+    /**
      * Layout used by the accepted T1.2 label: encode every leading pair in
      * Code Set C, then switch to Code Set B for the final unpaired digit.
      * The separately printed suffix is intentionally not part of payload.

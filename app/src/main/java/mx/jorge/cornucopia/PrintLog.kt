@@ -38,10 +38,12 @@ object PrintLog {
         @JvmField val densities: IntArray,
         /** true = imprimir con el patrón de la etiqueta original (T3: Start C … Code B). */
         @JvmField val original: Boolean = false,
+        /** true = armado de T1 (START B, como las etiquetas "PLU:"). */
+        @JvmField val startB: Boolean = false,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("name", name).put("payload", payload).put("displayCode", displayCode)
-            .put("kind", kind.name).put("t12", t12).put("original", original)
+            .put("kind", kind.name).put("t12", t12).put("original", original).put("startB", startB)
             .put("densities", JSONArray().apply { densities.forEach { put(it) } })
 
         fun densitiesText(): String = densities.joinToString(" & ") { "D$it" }
@@ -57,6 +59,7 @@ object PrintLog {
                     o.optBoolean("t12", false),
                     IntArray(arr.length()) { arr.getInt(it).coerceIn(1, 5) },
                     o.optBoolean("original", false),
+                    o.optBoolean("startB", false),
                 )
             }.getOrNull()
         }

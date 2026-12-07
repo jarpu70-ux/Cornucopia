@@ -150,7 +150,7 @@ class PrintFlowTest {
                 val fake = FakeNiimbot(profile.modelId, rollBarcode = chip, rollTotal = total, rollUsed = 3)
                 useFakes(fake)
                 val spec = try {
-                    DirectLabels.forBarcode(p.payload, p.display, p.kind, p.t12, p.origin == "T3")
+                    DirectLabels.forBarcode(p.payload, p.display, p.kind, p.t12, p.origin == "T3", p.origin == "T1")
                 } catch (e: Exception) {
                     report.add("| ${profile.name} | $mm | ${p.origin} | ${p.name} | — | RECHAZADO: ${e.message} | | | | | |"); continue
                 }

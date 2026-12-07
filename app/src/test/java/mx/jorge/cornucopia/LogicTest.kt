@@ -128,10 +128,18 @@ class LogicTest {
         val t1 = FormulaEngine.calculateT1("2503538", "003200", "01025")
         val a1 = text(CodeDetails.analyze(BarcodeKind.CODE128, t1, null, null))
         assertTrue(a1, a1.contains("COINCIDE CON LA FÓRMULA DE T1") && a1.contains("LA CÁMARA SOLO ENTREGA"))
-        val m1 = text(CodeDetails.analyze(BarcodeKind.CODE128, t1, Code128Codec.encode(t1).symbols.toList(), null))
-        assertTrue(m1, m1.contains("MISMO ARMADO QUE T1"))
-        assertEquals("START A → 1 CARÁCTER → CODE C → 9 PARES → STOP",
-            CodeDetails.describe(Code128Codec.encode(t1).symbols.toList()))
+        val m1 = text(CodeDetails.analyze(BarcodeKind.CODE128, t1, Code128Codec.encodeStartB(t1).symbols.toList(), null))
+        assertTrue(m1, m1.contains("MISMO ARMADO QUE T1 (ETIQUETAS"))
+        assertEquals("START B → 1 CARÁCTER → CODE C → 9 PARES → STOP",
+            CodeDetails.describe(Code128Codec.encodeStartB(t1).symbols.toList()))
+        // Las etiquetas «PLU:» reales medidas en las fotos.
+        assertEquals(listOf(104, 18, 99, 50, 36, 56, 1, 60, 0, 0, 25, 9, 21, 106),
+            Code128Codec.encodeStartB("2503656016000002509").symbols.toList())
+        assertEquals(listOf(104, 18, 99, 50, 24, 28, 2, 49, 0, 0, 32, 67, 58, 106),
+            Code128Codec.encodeStartB("2502428024900003267").symbols.toList())
+        // T1 de Cornucopia (PNG e impresión directa) usa ese armado.
+        val spec1 = DirectLabels.forBarcode(t1, t1, BarcodeKind.CODE128, false, false, true)
+        assertEquals(Code128Codec.encodeStartB(t1).symbols.toList(), symbolsFromWidths(spec1.widths))
 
         val t12 = FormulaEngine.calculateT12("2503538", "00300", "0", "00322", "P").barcodePayload
         assertTrue(text(CodeDetails.analyze(BarcodeKind.CODE128, t12, null, null)).contains("T1.2"))

@@ -25,6 +25,11 @@ public final class BarcodeRenderer {
         return renderEncoded(Code128Codec.encode(payload), payload);
     }
 
+    /** T1: armado de las etiquetas "PLU:" (START B). */
+    public static Bitmap renderStartB(String payload) {
+        return renderEncoded(Code128Codec.encodeStartB(payload), payload);
+    }
+
     public static Bitmap renderT12(String barcodePayload, String displayText) {
         return renderEncoded(Code128Codec.encodeT12Digits(barcodePayload), displayText);
     }

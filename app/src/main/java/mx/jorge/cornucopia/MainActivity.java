@@ -277,7 +277,7 @@ public final class MainActivity extends Activity {
             toast("Todavía no hay una impresión para repetir.");
             return;
         }
-        showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12, last.original,
+        showPrintDialog(last.name, last.payload, last.displayCode, last.kind, last.t12, last.original, last.startB,
                 upper(last.name.isEmpty() ? last.displayCode : last.name), last.densities, null);
     }
 
@@ -304,7 +304,7 @@ public final class MainActivity extends Activity {
                     item.setEnabled(false);
                 } else {
                     item.setOnClickListener(v -> showPrintDialog(r.name, r.payload, r.displayCode, r.kind,
-                            r.t12, r.original, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities, null));
+                            r.t12, r.original, r.startB, upper(r.name.isEmpty() ? r.displayCode : r.name), r.densities, null));
                 }
             }
             Button clear = secondaryButton("Borrar historial");
@@ -1466,6 +1466,7 @@ public final class MainActivity extends Activity {
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> showPrintDialog(productName == null ? "" : productName,
                 payload, displayCode, kind, origin == Origin.T12, origin == Origin.T3 || origin == Origin.T13,
+                origin == Origin.T1,
                 upper(displayCode), null, null));
         content.addView(direct);
 
@@ -1914,7 +1915,7 @@ public final class MainActivity extends Activity {
             String subtitle = weightValue.isEmpty()
                     ? upper(item.name)
                     : upper(item.name) + " · " + weightValue + " KG";
-            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, subtitle, null,
+            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, false, subtitle, null,
                     galleryName(item.name, weightValue));
         });
         content.addView(direct);
@@ -1950,13 +1951,13 @@ public final class MainActivity extends Activity {
      * no es null, añade un botón REPETIR con esas densidades.
      */
     private void showPrintDialog(String name, String payload, String displayCode, BarcodeKind kind,
-                                 boolean t12, boolean original, String subtitle, int[] repeatDensities,
+                                 boolean t12, boolean original, boolean startB, String subtitle, int[] repeatDensities,
                                  String niimbotName) {
         final DirectLabels.Spec spec;
         final Bitmap preview;
         final String recipe;
         try {
-            spec = DirectLabels.forBarcode(payload, displayCode, kind, t12, original);
+            spec = DirectLabels.forBarcode(payload, displayCode, kind, t12, original, startB);
             directPrinter.check(spec);
             preview = directPrinter.preview(spec, Recipes.suggestedDensity(this, kind == BarcodeKind.CODE128));
             recipe = directPrinter.previewText(spec);
@@ -1965,7 +1966,7 @@ public final class MainActivity extends Activity {
             return;
         }
         final PrintLog.Request base = new PrintLog.Request(name == null ? "" : name, payload,
-                displayCode, kind, t12, new int[]{1}, original);
+                displayCode, kind, t12, new int[]{1}, original, startB);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2042,7 +2043,7 @@ public final class MainActivity extends Activity {
         niimbot.setLayoutParams(matchWrap());
         niimbot.setOnClickListener(v -> {
             dialog.dismiss();
-            Origin origin = original ? Origin.T3 : t12 ? Origin.T12 : Origin.HOME;
+            Origin origin = original ? Origin.T3 : t12 ? Origin.T12 : startB ? Origin.T1 : Origin.HOME;
             try {
                 Bitmap png = renderBarcode(payload, displayCode, kind, origin);
                 requestNiimbotAutomation(png, null, niimbotName != null && !niimbotName.isEmpty()
@@ -2068,7 +2069,7 @@ public final class MainActivity extends Activity {
         int m = Neu.marginPx(this);
         button.setPadding(m + dp(2), m + dp(8), m + dp(2), m + dp(8));
         final PrintLog.Request request = new PrintLog.Request(base.name, base.payload, base.displayCode,
-                base.kind, base.t12, densities.clone(), base.original);
+                base.kind, base.t12, densities.clone(), base.original, base.startB);
         button.setOnClickListener(v -> {
             dialog.dismiss();
             withBluetoothPermission(() -> startDirectPrint(spec, densities, request));
@@ -2174,10 +2175,11 @@ public final class MainActivity extends Activity {
             return BarcodeRenderer.renderT12(payload, displayCode);
         }
         if (kind == BarcodeKind.CODE128 && origin == Origin.T1) {
-            Code128Codec.Encoded encoded = Code128Codec.encode(payload);
+            // Igual que las etiquetas "PLU:": START B → 1 dígito → CODE C → 9 pares.
+            Code128Codec.Encoded encoded = Code128Codec.encodeStartB(payload);
             String verified = Code128Codec.decodeAndValidate(encoded.symbols);
             if (!payload.equals(verified)) throw new IllegalStateException("El contenido verificado no coincide.");
-            return BarcodeRenderer.render(payload);
+            return BarcodeRenderer.renderStartB(payload);
         }
         return ZxingBarcodeRenderer.render(kind, payload);
     }
