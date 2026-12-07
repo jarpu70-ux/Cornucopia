@@ -38,6 +38,7 @@ object CatalogBackup {
         "t12" to "t12_items",
         "t2" to "t2_items",
         "t3" to "t3_items",
+        "t13" to "t13_items",
         "catalogo" to "scanned_items",
         "papelera" to "trash_items",
     )
@@ -48,6 +49,7 @@ object CatalogBackup {
         "t12" to linkedMapOf("name" to "", "first" to "", "second" to "", "third" to "", "measure" to "", "suffix" to ""),
         "t2" to linkedMapOf("name" to "", "quantity" to "", "unitPrice" to "", "productCode" to ""),
         "t3" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
+        "t13" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
         "catalogo" to linkedMapOf("name" to "", "payload" to "", "kind" to "CODE128", "weight" to ""),
         "papelera" to linkedMapOf("section" to "", "productId" to "", "name" to ""),
     )
@@ -137,7 +139,7 @@ object CatalogBackup {
     class Parsed(val sections: Map<String, JSONArray>, val format: Int, val app: String, val date: String) {
         fun count(name: String) = sections[name]?.length() ?: 0
         fun summary(): String =
-            "T1: ${count("t1")} · T1.2: ${count("t12")} · T2: ${count("t2")} · T3: ${count("t3")}\n" +
+            "T1: ${count("t1")} · T1.2: ${count("t12")} · T1.3: ${count("t13")} · T2: ${count("t2")} · T3: ${count("t3")}\n" +
                 "CATÁLOGO: ${count("catalogo")} · PAPELERA: ${count("papelera")}\n" +
                 "Hecho con $app el ${date.replace('T', ' ')}" +
                 (if (format > FORMAT) "\nAVISO: el respaldo es de una versión más nueva; se importa lo que esta versión entiende." else "")

@@ -13,6 +13,7 @@ import java.util.List;
 public final class CatalogStore {
     private static final String PREFS = "cod_catalog_v1";
     private static final String KEY_T1 = "t1_items";
+    private static final String KEY_T13 = "t13_items";
     private static final String KEY_T12 = "t12_items";
     private static final String KEY_T3 = "t3_items";
     private static final String KEY_T2 = "t2_items";
@@ -24,6 +25,7 @@ public final class CatalogStore {
     public CatalogStore(Context context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (!prefs.contains(KEY_T1)) writeT1(defaultT1Items());
+        if (!prefs.contains(KEY_T13)) prefs.edit().putString(KEY_T13, "[]").apply(); // sin productos de fábrica
         if (!prefs.contains(KEY_T12)) writeT12(defaultT12Items());
         if (!prefs.contains(KEY_T2)) writeT2(defaultT2Items());
         if (!prefs.contains(KEY_T3)) prefs.edit().putString(KEY_T3, "[]").apply(); // sin productos de fábrica
@@ -248,6 +250,64 @@ public final class CatalogStore {
         return result;
     }
 
+    // ---------------------------------------------------------------- T1.3 (mismos campos que T1)
+
+    public List<T1Item> getT13() {
+        List<T1Item> result = new ArrayList<>();
+        for (JSONObject item : readArray(KEY_T13)) {
+            result.add(new T1Item(idOf(item, "t13"), item.optString("name", ""),
+                    item.optString("code", ""), item.optString("price", ""), item.optString("weight", "")));
+        }
+        return result;
+    }
+
+    public void saveT13(T1Item value) {
+        List<T1Item> items = getT13();
+        boolean replaced = false;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).id.equals(value.id)) {
+                items.set(i, value);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) items.add(value);
+        writeT13(items);
+    }
+
+    public void moveT13ToTrash(String id) {
+        List<T1Item> items = getT13();
+        for (int i = 0; i < items.size(); i++) {
+            T1Item item = items.get(i);
+            if (!item.id.equals(id)) continue;
+            JSONObject data = new JSONObject();
+            try {
+                data.put("code", item.code).put("price", item.price).put("weight", item.weight);
+            } catch (Exception ignored) {}
+            addTrash(new TrashItem(newId("trash"), "T1.3", item.id, item.name, data));
+            items.remove(i);
+            writeT13(items);
+            return;
+        }
+    }
+
+    public void reorderT13(List<String> ids) {
+        writeT13(orderT1(getT13(), ids));
+    }
+
+    private void writeT13(List<T1Item> items) {
+        JSONArray array = new JSONArray();
+        for (T1Item item : items) {
+            JSONObject json = new JSONObject();
+            try {
+                json.put("id", item.id).put("name", item.name).put("code", item.code)
+                        .put("price", item.price).put("weight", item.weight);
+            } catch (Exception ignored) {}
+            array.put(json);
+        }
+        prefs.edit().putString(KEY_T13, array.toString()).apply();
+    }
+
     public void moveT1ToTrash(String id) {
         List<T1Item> items = getT1();
         for (int i = 0; i < items.size(); i++) {
@@ -326,6 +386,12 @@ public final class CatalogStore {
                 restored.add(new T1Item(item.productId, item.name, item.data.optString("code", ""),
                         item.data.optString("price", ""), item.data.optString("weight", "")));
                 writeT1(restored);
+            } else if ("T1.3".equals(item.section)) {
+                List<T1Item> restored = getT13();
+                removeT1(restored, item.productId);
+                restored.add(new T1Item(item.productId, item.name, item.data.optString("code", ""),
+                        item.data.optString("price", ""), item.data.optString("weight", "")));
+                writeT13(restored);
             } else if ("T1.2".equals(item.section)) {
                 List<T12Item> restored = getT12();
                 removeT12(restored, item.productId);

@@ -1,8 +1,13 @@
-# Cornucopia 1.17
+# Cornucopia 1.18
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.18
+
+- **T1.3**: mismos campos que T1 (código 7, precio 6, peso 5) pero como las etiquetas NO PLU: verificador GS1 módulo 10 (de izquierda a derecha ×1, ×3, ×1…; ej. 250353800300000750 → 7) y armado START C → 9 pares → CODE B → último dígito, en el PNG y en la impresión directa. Muestra el dígito verificador y el código completo mientras escribes. Empieza vacía; entra en respaldo, papelera, búsqueda e historial.
+- DETALLES reconoce T1.3.
 
 ## Cambios de la 1.17
 

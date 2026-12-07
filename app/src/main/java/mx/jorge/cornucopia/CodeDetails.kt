@@ -36,6 +36,11 @@ object CodeDetails {
                 out.add(Line(Level.OK, "COINCIDE CON LA FÓRMULA DE T1\nCÓDIGO $code · PRECIO ${payload.substring(7, 13)} · " +
                     "PESO ${payload.substring(13, 18)} · VERIFICADOR ${payload.last()} ✓"))
             }
+            if (FormulaEngine.gs1CheckDigit(payload.substring(0, 18)) == payload.last() - '0') {
+                matches.add("T1.3")
+                out.add(Line(Level.OK, "COINCIDE CON LA FÓRMULA DE T1.3 (ETIQUETAS NO PLU)\nCÓDIGO $code · PRECIO ${payload.substring(7, 13)} · " +
+                    "PESO ${payload.substring(13, 18)} · VERIFICADOR ${payload.last()} ✓"))
+            }
             val t12 = runCatching {
                 FormulaEngine.calculateT12(code, payload.substring(7, 12), payload.substring(12, 13),
                     payload.substring(13, 18), "A").barcodePayload
@@ -60,13 +65,14 @@ object CodeDetails {
                 "IMPORTE ${amount(payload.substring(7, 12))} · VERIFICADOR ${payload.last()} ✓"))
         }
         if (matches.isEmpty()) {
-            out.add(Line(Level.WARN, "NO COINCIDE CON LA FÓRMULA DE T1, T1.2, T2 NI T3."))
+            out.add(Line(Level.WARN, "NO COINCIDE CON LA FÓRMULA DE T1, T1.2, T1.3, T2 NI T3."))
         }
 
         // ------------------------------------------------ catálogo
         if (catalog != null) {
             val found = ArrayList<String>()
             if ("T1" in matches) catalog.t1.filter { it.code == payload.substring(0, 7) }.forEach { found.add("T1 · ${it.name}") }
+            if ("T1.3" in matches) catalog.t13.filter { it.code == payload.substring(0, 7) }.forEach { found.add("T1.3 · ${it.name}") }
             if ("T1.2" in matches) catalog.t12.filter { it.first == payload.substring(0, 7) }.forEach { found.add("T1.2 · ${it.name}") }
             if ("T2" in matches) catalog.t2.filter { it.productCode == payload.substring(0, 7) }.forEach { found.add("T2 · ${it.name}") }
             if ("T3" in matches) catalog.t3.filter { it.code == payload.substring(0, 8) }.forEach { found.add("T3 · ${it.name}") }
@@ -82,13 +88,13 @@ object CodeDetails {
                 out.add(Line(Level.INFO, "ARMADO: LA CÁMARA SOLO ENTREGA EL CONTENIDO, NO LAS BARRAS. " +
                     "TOCA «VER ARMADO CON FOTO» PARA MEDIRLAS."))
                 if (normal != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1: ${describe(normal)}"))
-                if (original != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1.2 / T3: ${describe(original)}"))
+                if (original != null) out.add(Line(Level.INFO, "POSIBLE ARMADO T1.2 / T1.3 / T3: ${describe(original)}"))
             } else {
                 out.add(Line(Level.INFO, "ARMADO MEDIDO: ${describe(symbols)}"))
                 when (symbols) {
-                    original -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1.2 (PNG) Y T3."))
+                    original -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1.3, T3 Y EL PNG DE T1.2."))
                     normal -> out.add(Line(Level.OK, "MISMO ARMADO QUE T1 (Y QUE LA IMPRESIÓN DIRECTA DE T1.2)."))
-                    else -> out.add(Line(Level.WARN, "ARMADO DISTINTO AL DE T1, T1.2 Y T3: HECHO CON OTRO SISTEMA."))
+                    else -> out.add(Line(Level.WARN, "ARMADO DISTINTO AL DE T1, T1.2, T1.3 Y T3: HECHO CON OTRO SISTEMA."))
                 }
             }
         } else {

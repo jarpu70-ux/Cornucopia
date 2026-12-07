@@ -61,6 +61,19 @@ public final class FormulaEngine {
         return base + ((10 - total % 10) % 10);
     }
 
+    /**
+     * T1.3: mismos campos que T1 (código 7, precio 6, peso 5 = 18 dígitos) con el
+     * verificador GS1 módulo 10 de las etiquetas reales: de izquierda a derecha ×1, ×3, ×1…
+     * (equivale a ×3, ×1 desde la derecha). Ej.: 250353800300000750 → 7.
+     */
+    public static String calculateT13(String code, String price, String weight) {
+        validateDigits(code, 7, "Código");
+        validateDigits(price, 6, "Precio");
+        validateDigits(weight, 5, "Peso");
+        String base = code + price + weight;
+        return base + gs1CheckDigit(base);
+    }
+
     public static T12Result calculateT12(String first, String second, String third,
                                          String measure, String suffix) {
         validateDigits(first, 7, "Primer campo");

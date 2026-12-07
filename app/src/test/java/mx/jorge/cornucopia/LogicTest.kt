@@ -140,7 +140,7 @@ class LogicTest {
         val sym = Code128Codec.encodeT12Digits(t3).symbols.toList()
         val a3 = text(CodeDetails.analyze(BarcodeKind.CODE128, t3, sym, null))
         assertTrue(a3, a3.contains("COINCIDE CON LA FÓRMULA DE T3") && a3.contains("IMPORTE 27.24") &&
-            a3.contains("MISMO ARMADO QUE T1.2 (PNG) Y T3"))
+            a3.contains("MISMO ARMADO QUE T1.3, T3"))
         assertEquals("START C → 7 PARES → CODE B → 1 CARÁCTER → STOP", CodeDetails.describe(sym))
         // Armado ajeno: todo en juego B.
         val allB = listOf(104) + t3.map { it.code - 32 } + listOf(0, 106)
@@ -152,6 +152,24 @@ class LogicTest {
 
         val none = text(CodeDetails.analyze(BarcodeKind.CODE128, "ABC-1234", null, null))
         assertTrue(none, none.contains("NO COINCIDE"))
+    }
+
+    @Test
+    fun t13_matchesTheSixNoPluLabels() {
+        val real = listOf("2503524009200012003", "2503524009200010153", "2503538003000009051",
+            "2503538003000008658", "2503538003000007859", "2503538003000007507")
+        for (c in real) assertEquals(c, FormulaEngine.calculateT13(c.substring(0, 7), c.substring(7, 13), c.substring(13, 18)))
+        // T1 (fórmula anterior) da otro verificador para estas mismas etiquetas.
+        assertEquals('7', FormulaEngine.calculateT1("2503538", "003000", "00905").last())
+        expectError { FormulaEngine.calculateT13("250353", "003000", "00905") }
+        // Armado de las etiquetas reales: START C → 9 pares → CODE B → último dígito.
+        val c = "2503538003000007859"
+        assertEquals(listOf(105, 25, 3, 53, 80, 3, 0, 0, 7, 85, 100, 25, 48, 106), Code128Codec.encodeT12Digits(c).symbols.toList())
+        val spec = DirectLabels.forBarcode(c, c, BarcodeKind.CODE128, false, true)
+        assertEquals("START C → 9 PARES → CODE B → 1 CARÁCTER → STOP", CodeDetails.describe(symbolsFromWidths(spec.widths)))
+        val d = CodeDetails.analyze(BarcodeKind.CODE128, c, Code128Codec.encodeT12Digits(c).symbols.toList(), null)
+            .joinToString("\n") { it.text }
+        assertTrue(d, d.contains("T1.3") && d.contains("MISMO ARMADO QUE T1.3"))
     }
 
     @Test
