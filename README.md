@@ -1,8 +1,16 @@
-# Cornucopia 1.18
+# Cornucopia 1.19
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.19
+
+- **Producto del Catálogo**: el encabezado ya no dice «CATÁLOGO», es el nombre del producto. Debajo va la **foto del producto** (≈3.3 × 4 cm) y abajo el código. Si no tiene foto se ve un recuadro de «falta foto».
+- Botón **FOTO DEL PRODUCTO** debajo de IMPRIMIR (o toca el recuadro): TOMAR FOTO, ELEGIR IMAGEN o QUITAR FOTO. La foto se guarda reducida dentro de la app (no queda copia en la galería).
+- **Respaldo**: cada producto lleva su **ubicación** (`"ubicacion": "T1"`, `"T1.2"`, `"T1.3"`, `"T2"`, `"T3"`, `"CATÁLOGO"`, `"PAPELERA"`) y al importar va a esa sección aunque venga en otra lista. Las fotos del Catálogo viajan en el respaldo (`"fotos"`).
+- **COMBINAR ya no se salta productos de los botones T**: antes, un producto con el mismo id que uno que ya tenías (p. ej. un PYMAM de fábrica que editaste) se ignoraba. Ahora se compara por nombre y campos: si es igual no se duplica; si es distinto entra con un id nuevo.
+- **Código escaneado**: la línea verde de arriba dice si coincide con algún producto de la app y dónde está (p. ej. `COINCIDE CON: T1 · PYMAM`), o si no coincide.
 
 ## Cambios de la 1.18
 

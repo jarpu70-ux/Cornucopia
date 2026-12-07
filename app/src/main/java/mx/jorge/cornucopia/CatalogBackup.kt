@@ -20,7 +20,11 @@ import java.util.UUID
  *   "formato": 1, "app": "Cornucopia 1.11", "fecha": "2026-12-04T01:55:00",
  *   "secciones": { "t1": [...], "t12": [...], "t2": [...], "t3": [...], "catalogo": [...], "papelera": [...] }
  * }
- * Cada producto guarda los mismos campos que usa la app (nombre, código, peso, etc.).
+ * Cada producto guarda los mismos campos que usa la app (nombre, código, peso, etc.) y,
+ * desde la 1.19, su **ubicación** ("ubicacion": "T1", "T1.2", "T1.3", "T2", "T3",
+ * "CATÁLOGO" o "PAPELERA"). Al importar, cada producto va a la sección que dice su
+ * ubicación aunque venga en otra lista (o en una lista suelta "productos"). Las fotos
+ * del Catálogo van en "fotos": { id: jpeg en base64 }.
  *
  * Reglas para que los respaldos sigan sirviendo en versiones futuras:
  * - "formato" dice qué versión es el archivo; [migrate] convierte formatos viejos al actual.
@@ -43,6 +47,40 @@ object CatalogBackup {
         "papelera" to "trash_items",
     )
 
+    /** Etiqueta de ubicación que se escribe en cada producto del archivo. */
+    private val LABELS = mapOf(
+        "t1" to "T1", "t12" to "T1.2", "t13" to "T1.3", "t2" to "T2", "t3" to "T3",
+        "catalogo" to "CATÁLOGO", "papelera" to "PAPELERA",
+    )
+
+    /** Nombres que se aceptan para cada sección (sin acentos, puntos ni espacios). */
+    private val ALIASES = mapOf(
+        "t1" to "t1", "t12" to "t12", "t13" to "t13", "t2" to "t2", "t3" to "t3",
+        "catalogo" to "catalogo", "catalog" to "catalogo", "scanned" to "catalogo", "scanneditems" to "catalogo",
+        "escaneados" to "catalogo", "papelera" to "papelera", "trash" to "papelera", "trashitems" to "papelera",
+        "t1items" to "t1", "t12items" to "t12", "t13items" to "t13", "t2items" to "t2", "t3items" to "t3",
+    )
+
+    /** "T1.2" → "t12", "Catálogo" → "catalogo"; null si no es una sección conocida. */
+    @JvmStatic
+    fun sectionOf(label: String?): String? {
+        if (label.isNullOrBlank()) return null
+        val plain = java.text.Normalizer.normalize(label, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9]"), "")
+        return ALIASES[plain]
+    }
+
+    /** Campos que identifican un producto (para no duplicarlo al COMBINAR). */
+    private val SIGNATURE = mapOf(
+        "t1" to listOf("name", "code", "price", "weight"),
+        "t13" to listOf("name", "code", "price", "weight"),
+        "t3" to listOf("name", "code", "price", "weight"),
+        "t12" to listOf("name", "first", "second", "third", "measure", "suffix"),
+        "t2" to listOf("name", "quantity", "unitPrice", "productCode"),
+    )
+
     /** Campos obligatorios por sección, con su valor por defecto. */
     private val REQUIRED = mapOf(
         "t1" to linkedMapOf("name" to "", "code" to "", "price" to "", "weight" to ""),
@@ -63,14 +101,38 @@ object CatalogBackup {
     fun export(context: Context): JSONObject {
         val prefs = context.getSharedPreferences(CATALOG_PREFS, Context.MODE_PRIVATE)
         val sections = JSONObject()
+        val photos = JSONObject()
         SECTIONS.forEach { (name, key) ->
-            sections.put(name, runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrDefault(JSONArray()))
+            val stored = runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrDefault(JSONArray())
+            val labeled = JSONArray()
+            for (i in 0 until stored.length()) {
+                val item = stored.optJSONObject(i) ?: continue
+                val copy = JSONObject(item.toString()).put("ubicacion", LABELS[name])
+                labeled.put(copy)
+                // Fotos del Catálogo (también de los que están en la papelera).
+                val photoId = when (name) {
+                    "catalogo" -> copy.optString("id")
+                    "papelera" -> if (sectionOf(copy.optString("section")) == "catalogo") copy.optString("productId") else ""
+                    else -> ""
+                }
+                if (photoId.isNotBlank() && !photos.has(photoId)) {
+                    ProductPhotos.toBase64(context, photoId)?.let { photos.put(photoId, it) }
+                }
+            }
+            sections.put(name, labeled)
         }
         return JSONObject()
             .put("formato", FORMAT)
             .put("app", "Cornucopia " + appVersion(context))
             .put("fecha", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
             .put("secciones", sections)
+            .put("fotos", photos)
+    }
+
+    /** Hace que el siguiente respaldo automático se escriba aunque las listas no cambien (p. ej. una foto nueva). */
+    @JvmStatic
+    fun markChanged(context: Context) {
+        context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
     }
 
     @JvmStatic
@@ -97,10 +159,11 @@ object CatalogBackup {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         runCatching {
             val state = context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-            val sections = export(context).getJSONObject("secciones").toString()
-            val hash = sections.hashCode()
+            val exported = export(context)
+            val hash = (exported.getJSONObject("secciones").toString() +
+                exported.optJSONObject("fotos")?.toString().orEmpty()).hashCode()
             if (state.getInt("hash", 0) == hash && state.contains("hash")) return
-            val text = exportText(context).toByteArray(Charsets.UTF_8)
+            val text = exported.toString(2).toByteArray(Charsets.UTF_8)
             val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
             val name = "cornucopia-auto-$day.json"
             val resolver = context.contentResolver
@@ -136,11 +199,15 @@ object CatalogBackup {
     // ------------------------------------------------------------------ importar
 
     /** Respaldo leído y listo para importar. */
-    class Parsed(val sections: Map<String, JSONArray>, val format: Int, val app: String, val date: String) {
+    class Parsed(
+        val sections: Map<String, JSONArray>, val format: Int, val app: String, val date: String,
+        val photos: Map<String, String> = emptyMap(),
+    ) {
         fun count(name: String) = sections[name]?.length() ?: 0
         fun summary(): String =
             "T1: ${count("t1")} · T1.2: ${count("t12")} · T1.3: ${count("t13")} · T2: ${count("t2")} · T3: ${count("t3")}\n" +
-                "CATÁLOGO: ${count("catalogo")} · PAPELERA: ${count("papelera")}\n" +
+                "CATÁLOGO: ${count("catalogo")} · PAPELERA: ${count("papelera")}" +
+                (if (photos.isNotEmpty()) " · FOTOS: ${photos.size}" else "") + "\n" +
                 "Hecho con $app el ${date.replace('T', ' ')}" +
                 (if (format > FORMAT) "\nAVISO: el respaldo es de una versión más nueva; se importa lo que esta versión entiende." else "")
     }
@@ -154,11 +221,40 @@ object CatalogBackup {
         }
         val migrated = migrate(json)
         val raw = migrated.optJSONObject("secciones")
-            ?: throw IllegalArgumentException("El archivo no es un respaldo de Cornucopia.")
+        val loose = migrated.optJSONArray("productos")
+        if (raw == null && loose == null) throw IllegalArgumentException("El archivo no es un respaldo de Cornucopia.")
+
+        // Cada producto va a la sección de su "ubicacion"; si no tiene, a la de la lista donde viene.
+        val routed = LinkedHashMap<String, JSONArray>()
+        fun route(item: JSONObject, listSection: String?) {
+            val target = sectionOf(item.optString("ubicacion")) ?: listSection ?: return
+            routed.getOrPut(target) { JSONArray() }.put(item)
+        }
+        if (raw != null) {
+            for (key in raw.keys().asSequence().toList()) {
+                val listSection = sectionOf(key)
+                val array = raw.optJSONArray(key)
+                if (array == null) {
+                    // Una sección conocida que no es lista cuenta como vacía (no se ignora en silencio).
+                    if (listSection != null) routed.getOrPut(listSection) { JSONArray() }
+                    continue
+                }
+                // La sección aparece aunque venga vacía: REEMPLAZAR la deja vacía.
+                if (listSection != null) routed.getOrPut(listSection) { JSONArray() }
+                for (i in 0 until array.length()) array.optJSONObject(i)?.let { route(it, listSection) }
+            }
+        }
+        if (loose != null) for (i in 0 until loose.length()) loose.optJSONObject(i)?.let { route(it, null) }
+
         // Solo las secciones que trae el archivo: un respaldo viejo (sin T3) no borra el T3 actual.
-        val sections = SECTIONS.keys.filter { raw.has(it) }
-            .associateWith { name -> normalize(name, raw.optJSONArray(name) ?: JSONArray()) }
-        return Parsed(sections, json.optInt("formato", 0), json.optString("app", "?"), json.optString("fecha", "?"))
+        val sections = SECTIONS.keys.filter { routed.containsKey(it) }
+            .associateWith { name -> normalize(name, routed[name] ?: JSONArray()) }
+
+        val photos = LinkedHashMap<String, String>()
+        migrated.optJSONObject("fotos")?.let { obj ->
+            for (id in obj.keys()) obj.optString(id).takeIf { it.isNotBlank() }?.let { photos[id] = it }
+        }
+        return Parsed(sections, json.optInt("formato", 0), json.optString("app", "?"), json.optString("fecha", "?"), photos)
     }
 
     /**
@@ -181,6 +277,7 @@ object CatalogBackup {
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             val copy = JSONObject(item.toString())
+            copy.remove("ubicacion") // ya se usó para elegir la sección
             val idKey = if (section == "papelera") "trashId" else "id"
             if (copy.optString(idKey).isBlank()) copy.put(idKey, "imp-" + UUID.randomUUID().toString().take(8))
             required.forEach { (field, default) -> if (!copy.has(field) || copy.isNull(field)) copy.put(field, default) }
@@ -209,32 +306,76 @@ object CatalogBackup {
         val prefs = context.getSharedPreferences(CATALOG_PREFS, Context.MODE_PRIVATE)
         val edit = prefs.edit()
         var changed = 0
+        val photoMoves = LinkedHashMap<String, String>() // id en el archivo → id en la app
         SECTIONS.forEach { (name, key) ->
             val incoming = parsed.sections[name] ?: return@forEach
             if (replace) {
                 edit.putString(key, incoming.toString())
                 changed += incoming.length()
+                for (i in 0 until incoming.length()) incoming.optJSONObject(i)?.let {
+                    val photoId = photoIdOf(name, it)
+                    if (photoId != null) photoMoves[photoId] = photoId
+                }
             } else {
                 val current = runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrDefault(JSONArray())
                 val idKey = if (name == "papelera") "trashId" else "id"
                 val ids = HashSet<String>()
-                val payloads = HashSet<String>()
+                val payloads = HashMap<String, String>() // código → id (catálogo)
+                val signatures = HashSet<String>()
                 for (i in 0 until current.length()) current.optJSONObject(i)?.let {
-                    ids.add(it.optString(idKey)); payloads.add(it.optString("payload"))
+                    ids.add(it.optString(idKey)); payloads[it.optString("payload")] = it.optString(idKey)
+                    signature(name, it)?.let { sig -> signatures.add(sig) }
                 }
                 for (i in 0 until incoming.length()) {
-                    val item = incoming.getJSONObject(i)
-                    if (item.optString(idKey) in ids) continue
-                    if (name == "catalogo" && item.optString("payload") in payloads) continue
+                    val item = JSONObject(incoming.getJSONObject(i).toString())
+                    val sig = signature(name, item)
+                    // Ya está igual (mismo nombre y mismos campos): no se duplica.
+                    if (sig != null && sig in signatures) continue
+                    if (name == "catalogo" && item.optString("payload") in payloads) {
+                        // Ya lo tienes: solo se trae su foto si al tuyo le falta.
+                        payloads[item.optString("payload")]?.let { photoMoves[item.optString("id")] = it }
+                        continue
+                    }
+                    if (name == "papelera" && item.optString(idKey) in ids) continue
+                    // Mismo id pero datos distintos (p. ej. un producto de fábrica que editaste):
+                    // antes se saltaba y se perdía; ahora entra con un id nuevo.
+                    val oldId = item.optString(idKey)
+                    if (oldId in ids) item.put(idKey, newImportId(oldId))
+                    if (name == "catalogo") photoMoves[oldId] = item.optString(idKey)
+                    if (name == "papelera") photoIdOf(name, item)?.let { photoMoves[it] = it }
+                    ids.add(item.optString(idKey))
+                    sig?.let { signatures.add(it) }
+                    payloads[item.optString("payload")] = item.optString(idKey)
                     current.put(item); changed++
                 }
                 edit.putString(key, current.toString())
             }
         }
         edit.apply()
+
+        // Fotos: las de los productos importados (sin pisar una foto que ya tengas, al COMBINAR).
+        for ((fromId, toId) in photoMoves) {
+            val data = parsed.photos[fromId] ?: continue
+            if (!replace && ProductPhotos.has(context, toId)) continue
+            ProductPhotos.fromBase64(context, toId, data)
+        }
         context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
         return changed
     }
+
+    private fun signature(section: String, item: JSONObject): String? {
+        val fields = SIGNATURE[section] ?: return null
+        return fields.joinToString("\u0001") { item.optString(it).trim().uppercase(Locale.ROOT) }
+    }
+
+    private fun photoIdOf(section: String, item: JSONObject): String? = when (section) {
+        "catalogo" -> item.optString("id").takeIf { it.isNotBlank() }
+        "papelera" -> if (sectionOf(item.optString("section")) == "catalogo") item.optString("productId").takeIf { it.isNotBlank() } else null
+        else -> null
+    }
+
+    private fun newImportId(old: String): String =
+        old.substringBefore('-').ifBlank { "imp" } + "-imp-" + UUID.randomUUID().toString().take(8)
 
     private fun appVersion(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"

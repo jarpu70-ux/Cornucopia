@@ -67,7 +67,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (savedInstanceState != null) pendingPhoto = savedInstanceState.getParcelable("pendingPhoto");
+        if (savedInstanceState != null) {
+            pendingPhoto = savedInstanceState.getParcelable("pendingPhoto");
+            photoProductId = savedInstanceState.getString("photoProductId");
+        }
         catalog = new CatalogStore(this);
         directPrinter = new DirectPrinter(this);
         GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
@@ -334,6 +337,10 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PHOTO_VERIFY = 55;
     private android.net.Uri pendingPhoto;
     private static final int REQUEST_PHOTO_DETAILS = 56;
+    private static final int REQUEST_PRODUCT_PHOTO_CAMERA = 57;
+    private static final int REQUEST_PRODUCT_PHOTO_PICK = 58;
+    /** Producto del Catálogo al que se le está poniendo foto. */
+    private String photoProductId;
     /** Barras medidas del último código agregado desde una imagen (para DETALLES). */
     private List<Integer> scannedSymbols;
     private String scannedSymbolsPayload;
@@ -366,11 +373,15 @@ public final class MainActivity extends Activity {
     }
 
     private void takePhoto(int requestCode, String prefix) {
+        takePhoto(requestCode, prefix, "Pictures/Cornucopia/Verificar");
+    }
+
+    private void takePhoto(int requestCode, String prefix, String folder) {
         try {
             android.content.ContentValues values = new android.content.ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, prefix + System.currentTimeMillis() + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Cornucopia/Verificar");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, folder);
             pendingPhoto = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
             intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingPhoto);
@@ -535,7 +546,7 @@ public final class MainActivity extends Activity {
     private void showBackup() {
         currentBackAction = this::showHome;
         LinearLayout content = screen("Respaldo");
-        content.addView(body("Todo el catálogo (T1, T1.2, T2, T3, Catálogo y Papelera) se guarda en un archivo. "
+        content.addView(body("Todo el catálogo (T1, T1.2, T1.3, T2, T3, Catálogo con sus fotos y Papelera) se guarda en un archivo; cada producto lleva su ubicación para volver a su sección al importar. "
                 + "Úsalo para no perder tus productos si desinstalas la app o cambias de teléfono."));
 
         TextView auto = body(CatalogBackup.lastAutoBackupText(this));
@@ -578,6 +589,22 @@ public final class MainActivity extends Activity {
             pendingPhoto = null;
             if (resultCode == RESULT_OK && photo != null && detailsPayload != null) measureDetailsPhoto(photo);
             else if (photo != null) getContentResolver().delete(photo, null, null);
+            return;
+        }
+        if (requestCode == REQUEST_PRODUCT_PHOTO_CAMERA) {
+            android.net.Uri photo = pendingPhoto;
+            pendingPhoto = null;
+            if (resultCode == RESULT_OK && photo != null && photoProductId != null) {
+                saveProductPhoto(photoProductId, photo, true);
+            } else if (photo != null) {
+                getContentResolver().delete(photo, null, null);
+            }
+            return;
+        }
+        if (requestCode == REQUEST_PRODUCT_PHOTO_PICK) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && photoProductId != null) {
+                saveProductPhoto(photoProductId, data.getData(), false);
+            }
             return;
         }
         if (requestCode == REQUEST_PHOTO_VERIFY) {
@@ -646,6 +673,7 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (pendingPhoto != null) outState.putParcelable("pendingPhoto", pendingPhoto);
+        if (photoProductId != null) outState.putString("photoProductId", photoProductId);
     }
 
     @Override
@@ -1422,8 +1450,17 @@ public final class MainActivity extends Activity {
 
         LinearLayout content = screen(kind.label);
         TextView verified = body("Verificación correcta");
-        verified.setText("VERIFICACIÓN CORRECTA: LA IMAGEN REPRESENTA EXACTAMENTE "
-                + displayCode + ".");
+        String verifiedText = "VERIFICACIÓN CORRECTA: LA IMAGEN REPRESENTA EXACTAMENTE "
+                + displayCode + ".";
+        // Código escaneado: con qué producto de la app coincide y dónde está.
+        if (origin == Origin.HOME) {
+            try {
+                verifiedText += "\n" + upper(CodeDetails.matchSummary(kind, payload, catalog));
+            } catch (Exception ignored) {
+                // Si algo falla al buscar, la pantalla se muestra igual.
+            }
+        }
+        verified.setText(verifiedText);
         verified.setTextColor(Neu.OK);
         content.addView(verified);
 
@@ -1863,7 +1900,13 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        LinearLayout content = screen("Catálogo");
+        // El encabezado es el nombre del producto.
+        String title = item.name == null || item.name.trim().isEmpty() ? "Catálogo" : item.name.trim();
+        LinearLayout content = screen(title);
+
+        // Foto del producto (≈3.3 × 4 cm); si no tiene, el recuadro de «falta foto».
+        content.addView(productPhotoView(item));
+
         ImageView image = new ImageView(this);
         image.setImageBitmap(bitmap);
         image.setAdjustViewBounds(true);
@@ -1920,11 +1963,112 @@ public final class MainActivity extends Activity {
         });
         content.addView(direct);
 
-        // 3. Inicio.
+        // 3. Foto del producto: tomarla, elegirla de la galería o quitarla.
+        Button photo = secondaryButton("Foto del producto");
+        photo.setOnClickListener(v -> chooseProductPhoto(item));
+        content.addView(photo);
+
+        // 4. Inicio.
         Button home = secondaryButton("Inicio");
         home.setOnClickListener(v -> showHome());
         content.addView(home);
         setScreen(content);
+    }
+
+    /** Recuadro de ≈3.3 × 4 cm con la foto del producto, centrado. Tocarlo abre las opciones. */
+    private View productPhotoView(CatalogStore.ScannedItem item) {
+        int width = Math.round(android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_MM, 33f, getResources().getDisplayMetrics()));
+        int height = Math.round(android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_MM, 40f, getResources().getDisplayMetrics()));
+        ImageView photo = new ImageView(this);
+        Bitmap saved = ProductPhotos.load(this, item.id);
+        if (saved != null) {
+            photo.setImageBitmap(saved);
+            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            photo.setContentDescription("FOTO DE " + upper(item.name));
+        } else {
+            photo.setImageDrawable(ProductPhotos.placeholder(this));
+            photo.setScaleType(ImageView.ScaleType.FIT_XY);
+            photo.setContentDescription("SIN FOTO");
+        }
+        final float radius = dp(14);
+        photo.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        photo.setClipToOutline(true);
+        photo.setOnClickListener(v -> chooseProductPhoto(item));
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
+        params.gravity = Gravity.CENTER_HORIZONTAL;
+        params.setMargins(0, 0, 0, dp(14));
+        photo.setLayoutParams(params);
+        return photo;
+    }
+
+    private void chooseProductPhoto(CatalogStore.ScannedItem item) {
+        boolean hasPhoto = ProductPhotos.has(this, item.id);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("FOTO DEL PRODUCTO")
+                .setMessage(hasPhoto
+                        ? "Puedes cambiar la foto o quitarla."
+                        : "Toma una foto del producto o elige una de la galería.")
+                .setPositiveButton("TOMAR FOTO", (d, w) -> {
+                    photoProductId = item.id;
+                    takePhoto(REQUEST_PRODUCT_PHOTO_CAMERA, "PRODUCTO_", "Pictures/Cornucopia/Productos");
+                })
+                .setNeutralButton("ELEGIR IMAGEN", (d, w) -> {
+                    photoProductId = item.id;
+                    pickImage(REQUEST_PRODUCT_PHOTO_PICK);
+                });
+        if (hasPhoto) {
+            builder.setNegativeButton("QUITAR FOTO", (d, w) -> new AlertDialog.Builder(this)
+                    .setTitle("¿QUITAR LA FOTO?")
+                    .setMessage("El producto se queda; solo se quita su foto.")
+                    .setPositiveButton("QUITAR", (d2, w2) -> {
+                        ProductPhotos.delete(this, item.id);
+                        CatalogBackup.markChanged(this);
+                        reopenScanned(item.id);
+                    })
+                    .setNegativeButton("CANCELAR", null)
+                    .show());
+        } else {
+            builder.setNegativeButton("CANCELAR", null);
+        }
+        builder.show();
+    }
+
+    /** Copia la foto (reducida) a la app y vuelve a mostrar el producto. */
+    private void saveProductPhoto(String productId, android.net.Uri source, boolean deleteSource) {
+        photoProductId = null;
+        toast("Guardando foto…");
+        runAsync(() -> {
+            try {
+                ProductPhotos.saveFrom(this, productId, source);
+            } finally {
+                // La foto de la cámara ya quedó dentro de la app: no se deja copia en la galería.
+                if (deleteSource) {
+                    try { getContentResolver().delete(source, null, null); } catch (Exception ignored) {}
+                }
+            }
+            return Boolean.TRUE;
+        }, ok -> {
+            CatalogBackup.markChanged(this);
+            reopenScanned(productId);
+        });
+    }
+
+    private void reopenScanned(String productId) {
+        for (CatalogStore.ScannedItem candidate : catalog.getScanned()) {
+            if (candidate.id.equals(productId)) {
+                showScannedProduct(candidate);
+                return;
+            }
+        }
+        showScannedCatalog();
     }
 
     /** Guarda en el catálogo el peso escrito (si cambió) y lo devuelve. */
