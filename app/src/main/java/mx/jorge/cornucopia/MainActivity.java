@@ -146,10 +146,23 @@ public final class MainActivity extends Activity {
         logo.setImageResource(R.drawable.logo_nautilus);
         logo.setAdjustViewBounds(true);
         logo.setContentDescription("CORNUCOPIA");
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(112), dp(112));
-        logoParams.gravity = Gravity.CENTER_HORIZONTAL;
-        logoParams.setMargins(0, 0, 0, dp(6));
-        content.addView(logo, logoParams);
+        // Encabezado: logo al centro y la lupa (búsqueda general) en la esquina superior derecha.
+        android.widget.FrameLayout header = new android.widget.FrameLayout(this);
+        header.addView(logo, new android.widget.FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER_HORIZONTAL));
+        android.widget.ImageButton searchButton = new android.widget.ImageButton(this);
+        searchButton.setImageResource(R.drawable.ic_search);
+        searchButton.setColorFilter(Neu.TEXT);
+        searchButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        searchButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        // Sin relieve ni borde: solo la lupa, con un destello suave al tocarla.
+        searchButton.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, null));
+        searchButton.setContentDescription("BUSCAR");
+        searchButton.setOnClickListener(v -> showGlobalSearch());
+        header.addView(searchButton, new android.widget.FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
+        LinearLayout.LayoutParams headerParams = matchWrap();
+        headerParams.setMargins(0, 0, 0, dp(6));
+        content.addView(header, headerParams);
 
         TextView title = new TextView(this);
         title.setText("CORNUCOPIA");
@@ -1631,9 +1644,11 @@ public final class MainActivity extends Activity {
         EditText name = textField(origin == Origin.HOME || productName == null ? "" : productName);
         name.setHint(origin == Origin.HOME ? "NOMBRE DEL PRODUCTO" : "NOMBRE DEL ARCHIVO");
         content.addView(name);
-        final EditText catalogWeight = origin == Origin.HOME
-                ? addWeightField(content, "")
+        final EditText[] catalogFields = origin == Origin.HOME
+                ? addWeightPriceFields(content, "", "")
                 : null;
+        final EditText catalogWeight = catalogFields == null ? null : catalogFields[0];
+        final EditText catalogPrice = catalogFields == null ? null : catalogFields[1];
 
         Button save = primaryButton("Guardar en galería");
         Button view = secondaryButton("Ver en galería");
@@ -1675,8 +1690,9 @@ public final class MainActivity extends Activity {
                 String enteredName = requireName(name.getText().toString());
                 if (enteredName == null) return;
                 String enteredWeight = catalogWeight.getText().toString().trim();
+                String enteredPrice = catalogPrice.getText().toString().trim();
                 CatalogStore.ScannedItem item = new CatalogStore.ScannedItem(
-                        catalog.newId("scan"), enteredName, payload, kind.name(), enteredWeight);
+                        catalog.newId("scan"), enteredName, payload, kind.name(), enteredWeight, enteredPrice);
                 catalog.saveScanned(item);
                 addToCatalog.setEnabled(false);
                 addToCatalog.setText("AGREGADO AL CATÁLOGO");
@@ -1910,15 +1926,114 @@ public final class MainActivity extends Activity {
         for (CatalogStore.ScannedItem item : byWeight) {
             double diff = Search.weightDiff(query, item.weight);
             String sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
-            Button result = accentButton(catalogLabel(item) + "   (" + sign + formatNumber(Math.abs(diff)) + ")");
+            Button result = accentButton(catalogLabel(item) + "   (" + sign + formatNumber(Math.abs(diff)) + ")" + priceSuffix(item));
             result.setOnClickListener(v -> showScannedProduct(item));
             results.addView(result);
         }
         for (CatalogStore.ScannedItem item : byName) {
-            Button result = accentButton(catalogLabel(item));
+            Button result = accentButton(catalogLabel(item) + priceSuffix(item));
             result.setOnClickListener(v -> showScannedProduct(item));
             results.addView(result);
         }
+    }
+
+    // ------------------------------------------------------------ búsqueda general (lupa)
+
+    /** Lo último que se escribió en la búsqueda general (se conserva al volver). */
+    private String globalQuery = "";
+    private static final int GLOBAL_SEARCH_LIMIT = 100;
+
+    private void showGlobalSearch() {
+        currentBackAction = this::showHome;
+        LinearLayout content = screen("Buscar");
+        TextView help = body("Escribe letras o números: busca en el nombre y en todos los números del producto (campos, verificador, importe y código completo).");
+        help.setTextColor(Neu.MUTED);
+        content.addView(help);
+
+        EditText field = textField(globalQuery);
+        field.setHint("NOMBRE O NÚMERO");
+        field.setSingleLine(true);
+        content.addView(field);
+
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        content.addView(results, matchWrap());
+
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                globalQuery = s.toString();
+                refreshGlobalResults(results, globalQuery);
+            }
+        });
+
+        Button home = secondaryButton("Inicio");
+        home.setOnClickListener(v -> showHome());
+        content.addView(home);
+        setScreen(content);
+        refreshGlobalResults(results, globalQuery);
+
+        field.setSelection(field.getText().length());
+        field.requestFocus();
+        field.post(() -> {
+            android.view.inputmethod.InputMethodManager keyboard =
+                    getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (keyboard != null) keyboard.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    private void refreshGlobalResults(LinearLayout results, String query) {
+        results.removeAllViews();
+        if (Search.normalize(query).isEmpty()) return;
+        List<GlobalSearch.Hit> hits = GlobalSearch.find(catalog, query);
+        TextView count = body(hits.isEmpty() ? "Ningún producto coincide."
+                : hits.size() == 1 ? "1 coincidencia"
+                : hits.size() > GLOBAL_SEARCH_LIMIT
+                ? hits.size() + " coincidencias · se muestran " + GLOBAL_SEARCH_LIMIT + "; escribe más para afinar"
+                : hits.size() + " coincidencias");
+        count.setTextSize(12f);
+        count.setTypeface(Typeface.DEFAULT_BOLD);
+        count.setTextColor(Neu.MUTED);
+        count.setPadding(0, dp(4), 0, dp(4));
+        results.addView(count);
+        for (int i = 0; i < hits.size() && i < GLOBAL_SEARCH_LIMIT; i++) {
+            GlobalSearch.Hit hit = hits.get(i);
+            Button result = accentButton(hit.getLabel());
+            result.setOnClickListener(v -> openSearchHit(hit));
+            results.addView(result);
+        }
+    }
+
+    /** Abre el producto encontrado; el botón atrás del teléfono regresa a la búsqueda. */
+    private void openSearchHit(GlobalSearch.Hit hit) {
+        boolean opened = false;
+        switch (hit.section) {
+            case "T1":
+                for (CatalogStore.T1Item p : catalog.getT1()) if (p.id.equals(hit.id)) { showT1Editor(p); opened = true; break; }
+                break;
+            case "T1.2":
+                for (CatalogStore.T12Item p : catalog.getT12()) if (p.id.equals(hit.id)) { showT12Editor(p); opened = true; break; }
+                break;
+            case "T1.3":
+                for (CatalogStore.T1Item p : catalog.getT13()) if (p.id.equals(hit.id)) { showT13Editor(p); opened = true; break; }
+                break;
+            case "T2":
+                for (CatalogStore.T2Item p : catalog.getT2()) if (p.id.equals(hit.id)) { showT2Editor(p); opened = true; break; }
+                break;
+            case "T3":
+                for (CatalogStore.T3Item p : catalog.getT3()) if (p.id.equals(hit.id)) { showT3Editor(p); opened = true; break; }
+                break;
+            default:
+                for (CatalogStore.ScannedItem p : catalog.getScanned()) if (p.id.equals(hit.id)) { showScannedProduct(p); opened = true; break; }
+                break;
+        }
+        if (!opened) {
+            toast("El producto ya no existe.");
+            showGlobalSearch();
+            return;
+        }
+        currentBackAction = () -> { flushEditor(); showGlobalSearch(); };
     }
 
     /** Campo BUSCAR que oculta los productos de [list] que no coinciden. */
@@ -1961,6 +2076,11 @@ public final class MainActivity extends Activity {
             return Double.compare(a, b);
         });
         return sorted;
+    }
+
+    /** " · ~$23.50" si el producto tiene precio; vacío si no. */
+    private String priceSuffix(CatalogStore.ScannedItem item) {
+        return item.price == null || item.price.trim().isEmpty() ? "" : " · ~$" + item.price.trim();
     }
 
     private String catalogLabel(CatalogStore.ScannedItem item) {
@@ -2074,20 +2194,23 @@ public final class MainActivity extends Activity {
         productName.setHint("NOMBRE DEL PRODUCTO");
         content.addView(productName);
 
-        EditText weight = addWeightField(content, item.weight);
+        EditText[] weightPrice = addWeightPriceFields(content, item.weight, item.price);
+        EditText weight = weightPrice[0];
+        EditText price = weightPrice[1];
 
-        // Guarda nombre y peso solo en Cornucopia (sin crear imagen en la galería).
+        // Guarda nombre, peso y precio solo en Cornucopia (sin crear imagen en la galería).
         Button update = accentButton("Actualizar");
         update.setOnClickListener(v -> {
             String newName = requireName(productName.getText().toString());
             if (newName == null) return;
             String newWeight = weight.getText().toString().trim();
-            if (newName.equals(item.name) && newWeight.equals(item.weight)) {
+            String newPrice = price.getText().toString().trim();
+            if (newName.equals(item.name) && newWeight.equals(item.weight) && newPrice.equals(item.price)) {
                 toast("No hay cambios.");
                 return;
             }
             CatalogStore.ScannedItem updated = new CatalogStore.ScannedItem(
-                    item.id, newName, item.payload, item.kind, newWeight);
+                    item.id, newName, item.payload, item.kind, newWeight, newPrice);
             catalog.saveScanned(updated);
             toast("Producto actualizado.");
             showScannedProduct(updated);
@@ -2097,7 +2220,7 @@ public final class MainActivity extends Activity {
         // 1. Guardar en galería: NOMBRE-PESO.png (sin peso: NOMBRE.png).
         Button saveToGallery = secondaryButton("Guardar en galería");
         saveToGallery.setOnClickListener(v -> {
-            String weightValue = keepWeight(item, weight);
+            String weightValue = keepWeight(item, weight, price);
             saveToGallery.setEnabled(false);
             runAsync(() -> saveToGallery(bitmap, galleryName(item.name, weightValue)), uri -> {
                 lastSavedImage = uri;
@@ -2110,7 +2233,7 @@ public final class MainActivity extends Activity {
         // 2. Imprimir: impresión directa, sin guardar ni nombrar.
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> {
-            String weightValue = keepWeight(item, weight);
+            String weightValue = keepWeight(item, weight, price);
             String subtitle = weightValue.isEmpty()
                     ? upper(item.name)
                     : upper(item.name) + " · " + weightValue + " KG";
@@ -2228,11 +2351,13 @@ public final class MainActivity extends Activity {
     }
 
     /** Guarda en el catálogo el peso escrito (si cambió) y lo devuelve. */
-    private String keepWeight(CatalogStore.ScannedItem item, EditText field) {
+    /** Guarda el peso y el precio escritos (si cambiaron) y regresa el peso. */
+    private String keepWeight(CatalogStore.ScannedItem item, EditText field, EditText priceField) {
         String value = field.getText().toString().trim();
-        if (!value.equals(item.weight)) {
+        String priceValue = priceField.getText().toString().trim();
+        if (!value.equals(item.weight) || !priceValue.equals(item.price)) {
             catalog.saveScanned(new CatalogStore.ScannedItem(
-                    item.id, item.name, item.payload, item.kind, value));
+                    item.id, item.name, item.payload, item.kind, value, priceValue));
         }
         return value;
     }
@@ -2699,6 +2824,34 @@ public final class MainActivity extends Activity {
         view.setLineSpacing(0f, 1.15f);
         view.setPadding(0, 0, 0, dp(14));
         return view;
+    }
+
+    /**
+     * Fila PESO [ ] KG · ~$ [ ] PRECIO. Regresa {peso, precio}.
+     */
+    private EditText[] addWeightPriceFields(LinearLayout content, String weightValue, String priceValue) {
+        EditText weight = addWeightField(content, weightValue);
+        LinearLayout row = (LinearLayout) weight.getParent();
+
+        TextView money = new TextView(this);
+        money.setText("~$");
+        money.setTextSize(14f);
+        money.setTextColor(Neu.TEXT);
+        money.setTypeface(Typeface.DEFAULT_BOLD);
+        money.setGravity(Gravity.CENTER);
+        money.setPadding(dp(14), 0, dp(4), 0);
+        row.addView(money, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        EditText price = decimalField("Precio", priceValue == null ? "" : priceValue);
+        price.setHintTextColor(Neu.HINT);
+        price.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) price.setHint("");
+            else if (price.getText().toString().trim().isEmpty()) price.setHint("PRECIO");
+        });
+        price.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(price);
+        return new EditText[] {weight, price};
     }
 
     private EditText addWeightField(LinearLayout content, String value) {

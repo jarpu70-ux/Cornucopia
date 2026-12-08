@@ -201,7 +201,8 @@ public final class CatalogStore {
             String payload = item.optString("payload", "");
             if (payload.isEmpty()) continue;
             result.add(new ScannedItem(idOf(item, "scan"), item.optString("name", ""),
-                    payload, item.optString("kind", "CODE128"), item.optString("weight", "")));
+                    payload, item.optString("kind", "CODE128"), item.optString("weight", ""),
+                    item.optString("price", "")));
         }
         return result;
     }
@@ -366,7 +367,8 @@ public final class CatalogStore {
             if (!item.id.equals(id)) continue;
             JSONObject data = new JSONObject();
             try {
-                data.put("payload", item.payload).put("kind", item.kind).put("weight", item.weight);
+                data.put("payload", item.payload).put("kind", item.kind).put("weight", item.weight)
+                        .put("price", item.price);
             } catch (Exception ignored) {}
             addTrash(new TrashItem(newId("trash"), "CATÁLOGO", item.id, item.name, data));
             items.remove(i);
@@ -419,7 +421,8 @@ public final class CatalogStore {
                 List<ScannedItem> restored = getScanned();
                 removeScanned(restored, item.productId);
                 restored.add(new ScannedItem(item.productId, item.name, item.data.optString("payload", ""),
-                        item.data.optString("kind", ""), item.data.optString("weight", "")));
+                        item.data.optString("kind", ""), item.data.optString("weight", ""),
+                        item.data.optString("price", "")));
                 writeScanned(restored);
             }
             items.remove(i);
@@ -573,7 +576,7 @@ public final class CatalogStore {
             JSONObject json = new JSONObject();
             try {
                 json.put("id", item.id).put("name", item.name).put("payload", item.payload)
-                        .put("kind", item.kind).put("weight", item.weight);
+                        .put("kind", item.kind).put("weight", item.weight).put("price", item.price);
             } catch (Exception ignored) {}
             array.put(json);
         }
@@ -680,13 +683,20 @@ public final class CatalogStore {
         public final String payload;
         public final String kind;
         public final String weight;
+        /** Precio aproximado (se muestra como ~$); vacío si no se registró. */
+        public final String price;
 
         public ScannedItem(String id, String name, String payload, String kind, String weight) {
+            this(id, name, payload, kind, weight, "");
+        }
+
+        public ScannedItem(String id, String name, String payload, String kind, String weight, String price) {
             this.id = id;
             this.name = name;
             this.payload = payload;
             this.kind = kind;
             this.weight = weight;
+            this.price = price == null ? "" : price;
         }
     }
 

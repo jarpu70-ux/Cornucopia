@@ -1,8 +1,13 @@
-# Cornucopia 1.20
+# Cornucopia 1.21
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.21
+
+- **Lupa** en la esquina superior derecha de la pantalla principal: búsqueda general en T1, T1.2, T1.3, T2, T3 y el Catálogo mientras escribes (letras o números). Busca en el nombre y en los números de los campos editables y de los calculados (verificador, importe y código completo), sin importar acentos. Muestra "PRODUCTO / UBICACIÓN" (ej. PYMAM / T1.2); al tocarlo se abre, y el botón atrás del teléfono regresa a la búsqueda.
+- **Precio** en los productos del Catálogo: campo "~$" junto al peso (también al agregar al catálogo). Se guarda con ACTUALIZAR, IMPRIMIR o GUARDAR EN GALERÍA, va en los respaldos y se muestra en los resultados de búsqueda del Catálogo.
 
 ## Cambios de la 1.20
 
