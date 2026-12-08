@@ -93,7 +93,8 @@ class Version120Test {
     /** Abre la app sin que el respaldo de "ponerse al día" cambie el último respaldo. */
     private fun start(): MainActivity {
         ctx.getSharedPreferences("cornucopia_backup", Context.MODE_PRIVATE).edit().putLong("slot", Long.MAX_VALUE).commit()
-        val activity = start()
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        idle()
         return activity
     }
 
