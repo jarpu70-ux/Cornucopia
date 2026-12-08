@@ -42,6 +42,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanner;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
 import java.io.OutputStream;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,6 +74,9 @@ public final class MainActivity extends Activity {
             photoProductId = savedInstanceState.getString("photoProductId");
         }
         catalog = new CatalogStore(this);
+        // Respaldos automáticos a las 4:00 PM y 00:00 (y ponerse al día si se pasó alguno).
+        BackupScheduler.schedule(this);
+        background.execute(() -> BackupScheduler.catchUp(getApplicationContext()));
         directPrinter = new DirectPrinter(this);
         GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(
@@ -554,7 +559,7 @@ public final class MainActivity extends Activity {
         auto.setTypeface(Typeface.DEFAULT_BOLD);
         auto.setTextColor(Neu.MUTED);
         content.addView(auto);
-        content.addView(body("La app guarda sola una copia al día en Descargas/Cornucopia cuando el catálogo cambia."));
+        content.addView(body("La app guarda sola una copia a las 4:00 PM y a las 12:00 AM en Descargas/Cornucopia, si el catálogo cambió (aunque la app esté cerrada). Antes de importar guarda una copia de seguridad."));
 
         Button save = primaryButton("Guardar respaldo en…");
         save.setOnClickListener(v -> {
@@ -659,7 +664,6 @@ public final class MainActivity extends Activity {
     private void finishImport(CatalogBackup.Parsed parsed, boolean replace) {
         try {
             int changed = CatalogBackup.importBackup(this, parsed, replace);
-            CatalogBackup.autoBackup(this);
             showHome();
             showAlert("Respaldo importado", replace
                     ? "El catálogo quedó igual al respaldo."
@@ -679,7 +683,132 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        CatalogBackup.autoBackup(this);
+        // Si se sale de la app con un producto abierto, sus campos quedan guardados.
+        if (editorAutoSave != null) editorAutoSave.run();
+    }
+
+    // ------------------------------------------------------------ editores: DESHACER y guardar al salir
+
+    /** Guardado pendiente del producto abierto; se ejecuta al salir de su pantalla. */
+    private Runnable editorAutoSave;
+
+    /** Guarda el producto abierto (si lo hay) antes de cambiar de pantalla. */
+    private void flushEditor() {
+        Runnable pending = editorAutoSave;
+        editorAutoSave = null;
+        if (pending != null) pending.run();
+    }
+
+    private static JSONObject jsonOf(String... keysAndValues) {
+        JSONObject o = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < keysAndValues.length; i += 2) o.put(keysAndValues[i], keysAndValues[i + 1]);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    /** Campos de un producto ya existente abiertos en su editor. */
+    private final class ProductForm {
+        final String section;
+        final String id;
+        final JSONObject factory;
+        final Consumer<JSONObject> saver;
+        final java.util.LinkedHashMap<String, EditText> fields = new java.util.LinkedHashMap<>();
+        JSONObject saved;
+
+        ProductForm(String section, String id, JSONObject factory, Consumer<JSONObject> saver) {
+            this.section = section;
+            this.id = id;
+            this.factory = factory;
+            this.saver = saver;
+        }
+
+        ProductForm field(String key, EditText view) {
+            fields.put(key, view);
+            return this;
+        }
+
+        JSONObject read() {
+            JSONObject o = new JSONObject();
+            try {
+                for (java.util.Map.Entry<String, EditText> e : fields.entrySet()) {
+                    String text = e.getValue().getText().toString().trim();
+                    o.put(e.getKey(), "name".equals(e.getKey()) ? upper(text) : text);
+                }
+            } catch (Exception ignored) {}
+            return o;
+        }
+
+        void write(JSONObject values) {
+            for (java.util.Map.Entry<String, EditText> e : fields.entrySet()) {
+                if (values.has(e.getKey())) e.getValue().setText(values.optString(e.getKey()));
+            }
+        }
+
+        /** Al abrir: los valores guardados cuentan como "anteriores" si aún no hay. */
+        ProductForm start() {
+            saved = read();
+            ProductHistory.ensureGenerated(MainActivity.this, section, id, saved);
+            return this;
+        }
+
+        /** Guarda lo que tengan los campos (si cambió). Sin nombre, conserva el anterior. */
+        void saveIfChanged() {
+            JSONObject now = read();
+            if (now.optString("name").isEmpty()) {
+                try { now.put("name", saved.optString("name")); } catch (Exception ignored) {}
+            }
+            if (now.toString().equals(saved.toString())) return;
+            saver.accept(now);
+            saved = now;
+        }
+
+        /** Tras GUARDAR Y GENERAR: estos son los nuevos "valores anteriores". */
+        void generated(JSONObject values) {
+            saved = values;
+            ProductHistory.setGenerated(MainActivity.this, section, id, values);
+        }
+
+        String describe(JSONObject values) {
+            List<String> parts = new ArrayList<>();
+            for (String key : fields.keySet()) {
+                if ("name".equals(key)) continue;
+                String v = values.optString(key);
+                parts.add(v.isEmpty() ? "—" : v);
+            }
+            return upper(values.optString("name")) + "\n" + String.join(" · ", parts);
+        }
+    }
+
+    /** DESHACER: valores anteriores (último GUARDAR Y GENERAR) o valores originales. */
+    private void showUndo(ProductForm form) {
+        JSONObject previous = ProductHistory.generated(this, form.section, form.id);
+        if (previous == null) previous = form.saved;
+        JSONObject original = form.factory;
+        String source = "DE FÁBRICA";
+        if (original == null) {
+            original = ProductHistory.fromLastBackup(this, form.section, form.id);
+            source = "DEL ÚLTIMO RESPALDO";
+        }
+        if (original == null) {
+            original = previous;
+            source = "SIN RESPALDO: IGUALES A LOS ANTERIORES";
+        }
+        final JSONObject prev = previous;
+        final JSONObject orig = original;
+        final String origSource = source;
+        String[] items = {
+                "VALORES ANTERIORES\n" + form.describe(prev),
+                "VALORES ORIGINALES (" + origSource + ")\n" + form.describe(orig),
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("DESHACER")
+                .setItems(items, (d, which) -> {
+                    form.write(which == 0 ? prev : orig);
+                    toast(which == 0 ? "Valores anteriores recuperados." : "Valores originales recuperados.");
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
     }
 
     private void showT1Products(List<CatalogStore.T1Item> products) {
@@ -745,7 +874,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showT13Editor(CatalogStore.T1Item product) {
-        currentBackAction = () -> showT13Products(catalog.getT13());
+        currentBackAction = () -> { flushEditor(); showT13Products(catalog.getT13()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1.3 · Código nuevo" : "T1.3 · " + product.name);
         content.addView(body("Mismos campos que T1: 7, 6 y 5 cifras. El último dígito es el verificador GS1 de las etiquetas NO PLU."));
@@ -791,16 +920,14 @@ public final class MainActivity extends Activity {
         weight.addTextChangedListener(watcher);
         updateVerifier.run();
 
-        if (!isNew) {
-            Button reset = secondaryButton("Restablecer valores guardados");
-            reset.setOnClickListener(v -> {
-                name.setText(product.name);
-                code.setText(product.code);
-                price.setText(product.price);
-                weight.setText(product.weight);
-                toast("Valores guardados recuperados.");
-            });
-            content.addView(reset);
+        final ProductForm form = isNew ? null : new ProductForm("T1.3", product.id, null,
+                values -> catalog.saveT13(new CatalogStore.T1Item(product.id, values.optString("name"),
+                        values.optString("code"), values.optString("price"), values.optString("weight"))))
+                .field("name", name).field("code", code).field("price", price).field("weight", weight).start();
+        if (form != null) {
+            Button undo = secondaryButton("Deshacer");
+            undo.setOnClickListener(v -> showUndo(form));
+            content.addView(undo);
         }
 
         Button save = primaryButton("Guardar y generar");
@@ -815,6 +942,10 @@ public final class MainActivity extends Activity {
                 String id = isNew ? catalog.newId("t13") : product.id;
                 CatalogStore.T1Item savedProduct = new CatalogStore.T1Item(id, productName, b, c, d);
                 catalog.saveT13(savedProduct);
+                JSONObject values = jsonOf("name", productName, "code", b, "price", c, "weight", d);
+                if (form != null) form.generated(values);
+                else ProductHistory.setGenerated(this, "T1.3", id, values);
+                editorAutoSave = null;
                 showCodeReview(productName, finalCode, BarcodeKind.CODE128, Origin.T13, true,
                         () -> showT13Editor(savedProduct));
             } catch (IllegalArgumentException error) {
@@ -824,9 +955,10 @@ public final class MainActivity extends Activity {
         content.addView(save);
 
         Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showT13Products(catalog.getT13()));
+        back.setOnClickListener(v -> { flushEditor(); showT13Products(catalog.getT13()); });
         content.addView(back);
         setScreen(content);
+        if (form != null) editorAutoSave = form::saveIfChanged;
     }
 
     // ------------------------------------------------------------ T3
@@ -863,7 +995,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showT3Editor(CatalogStore.T3Item product) {
-        currentBackAction = () -> showT3Products(catalog.getT3());
+        currentBackAction = () -> { flushEditor(); showT3Products(catalog.getT3()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T3 · Código nuevo" : "T3 · " + product.name);
         content.addView(body("El código lleva 8 cifras. Precio × peso se redondea a centésimas y forma las 6 posiciones del importe."));
@@ -910,16 +1042,14 @@ public final class MainActivity extends Activity {
         weight.addTextChangedListener(watcher);
         update.run();
 
-        if (!isNew) {
-            Button reset = secondaryButton("Restablecer valores guardados");
-            reset.setOnClickListener(v -> {
-                name.setText(product.name);
-                code.setText(product.code);
-                price.setText(product.price);
-                weight.setText(product.weight);
-                toast("Valores guardados recuperados.");
-            });
-            content.addView(reset);
+        final ProductForm form = isNew ? null : new ProductForm("T3", product.id, null,
+                values -> catalog.saveT3(new CatalogStore.T3Item(product.id, values.optString("name"),
+                        values.optString("code"), values.optString("price"), values.optString("weight"))))
+                .field("name", name).field("code", code).field("price", price).field("weight", weight).start();
+        if (form != null) {
+            Button undo = secondaryButton("Deshacer");
+            undo.setOnClickListener(v -> showUndo(form));
+            content.addView(undo);
         }
 
         Button save = primaryButton("Guardar y generar");
@@ -934,6 +1064,10 @@ public final class MainActivity extends Activity {
                 String id = isNew ? catalog.newId("t3") : product.id;
                 CatalogStore.T3Item savedProduct = new CatalogStore.T3Item(id, productName, c, p, w);
                 catalog.saveT3(savedProduct);
+                JSONObject values = jsonOf("name", productName, "code", c, "price", p, "weight", w);
+                if (form != null) form.generated(values);
+                else ProductHistory.setGenerated(this, "T3", id, values);
+                editorAutoSave = null;
                 showCodeReview(productName, finalCode, BarcodeKind.CODE128, Origin.T3, true,
                         () -> showT3Editor(savedProduct));
             } catch (IllegalArgumentException error) {
@@ -943,9 +1077,10 @@ public final class MainActivity extends Activity {
         content.addView(save);
 
         Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showT3Products(catalog.getT3()));
+        back.setOnClickListener(v -> { flushEditor(); showT3Products(catalog.getT3()); });
         content.addView(back);
         setScreen(content);
+        if (form != null) editorAutoSave = form::saveIfChanged;
     }
 
     /** Campo gris de solo lectura (resultados calculados). */
@@ -959,7 +1094,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showT1Editor(CatalogStore.T1Item product) {
-        currentBackAction = () -> showT1Products(catalog.getT1());
+        currentBackAction = () -> { flushEditor(); showT1Products(catalog.getT1()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1 · Código nuevo" : "T1 · " + product.name);
         content.addView(body("Los campos deben contener 7, 6 y 5 cifras. Los ceros iniciales se conservarán."));
@@ -1000,17 +1135,18 @@ public final class MainActivity extends Activity {
         weight.addTextChangedListener(watcher);
         updateVerifier.run();
 
-        Button reset = secondaryButton("Restablecer valores originales");
-        reset.setOnClickListener(v -> {
-            CatalogStore.T1Item original = isNew ? null : catalog.getOriginalT1(product.id);
-            CatalogStore.T1Item values = original != null ? original : product;
-            name.setText(values == null ? "" : values.name);
-            code.setText(values == null ? "" : values.code);
-            price.setText(values == null ? "" : values.price);
-            weight.setText(values == null ? "" : values.weight);
-            toast(original != null ? "Valores originales recuperados." : "Campos restablecidos.");
-        });
-        content.addView(reset);
+        CatalogStore.T1Item factoryT1 = isNew ? null : catalog.getOriginalT1(product.id);
+        final ProductForm form = isNew ? null : new ProductForm("T1", product.id,
+                factoryT1 == null ? null : jsonOf("name", factoryT1.name, "code", factoryT1.code,
+                        "price", factoryT1.price, "weight", factoryT1.weight),
+                values -> catalog.saveT1(new CatalogStore.T1Item(product.id, values.optString("name"),
+                        values.optString("code"), values.optString("price"), values.optString("weight"))))
+                .field("name", name).field("code", code).field("price", price).field("weight", weight).start();
+        if (form != null) {
+            Button undo = secondaryButton("Deshacer");
+            undo.setOnClickListener(v -> showUndo(form));
+            content.addView(undo);
+        }
 
         Button save = primaryButton("Guardar y generar");
         save.setOnClickListener(v -> {
@@ -1024,6 +1160,10 @@ public final class MainActivity extends Activity {
                 String id = isNew ? catalog.newId("t1") : product.id;
                 CatalogStore.T1Item savedProduct = new CatalogStore.T1Item(id, productName, b, c, d);
                 catalog.saveT1(savedProduct);
+                JSONObject values = jsonOf("name", productName, "code", b, "price", c, "weight", d);
+                if (form != null) form.generated(values);
+                else ProductHistory.setGenerated(this, "T1", id, values);
+                editorAutoSave = null;
                 showCodeReview(productName, finalCode, BarcodeKind.CODE128, Origin.T1, true,
                         () -> showT1Editor(savedProduct));
             } catch (IllegalArgumentException error) {
@@ -1033,9 +1173,10 @@ public final class MainActivity extends Activity {
         content.addView(save);
 
         Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showT1Products(catalog.getT1()));
+        back.setOnClickListener(v -> { flushEditor(); showT1Products(catalog.getT1()); });
         content.addView(back);
         setScreen(content);
+        if (form != null) editorAutoSave = form::saveIfChanged;
     }
 
     private void showT12Products(List<CatalogStore.T12Item> products) {
@@ -1068,7 +1209,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showT12Editor(CatalogStore.T12Item product) {
-        currentBackAction = () -> showT12Products(catalog.getT12());
+        currentBackAction = () -> { flushEditor(); showT12Products(catalog.getT12()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1.2 · Código nuevo" : "T1.2 · " + product.name);
         content.addView(body("El verificador se calcula automáticamente sobre las cinco cifras del cuarto campo con los factores 5+, 2−, 5−, 5+ y 2−. No puede editarse manualmente."));
@@ -1101,19 +1242,21 @@ public final class MainActivity extends Activity {
         });
         updateT12Verifier(measure, verifier);
 
-        Button reset = secondaryButton("Restablecer valores originales");
-        reset.setOnClickListener(v -> {
-            CatalogStore.T12Item original = isNew ? null : catalog.getOriginalT12(product.id);
-            CatalogStore.T12Item values = original != null ? original : product;
-            name.setText(values == null ? "" : values.name);
-            first.setText(values == null ? "" : values.first);
-            second.setText(values == null ? "" : values.second);
-            third.setText(values == null ? "" : values.third);
-            measure.setText(values == null ? "" : values.measure);
-            suffix.setText(values == null ? "" : values.suffix);
-            toast(original != null ? "Valores originales recuperados." : "Campos restablecidos.");
-        });
-        content.addView(reset);
+        CatalogStore.T12Item factoryT12 = isNew ? null : catalog.getOriginalT12(product.id);
+        final ProductForm form = isNew ? null : new ProductForm("T1.2", product.id,
+                factoryT12 == null ? null : jsonOf("name", factoryT12.name, "first", factoryT12.first,
+                        "second", factoryT12.second, "third", factoryT12.third,
+                        "measure", factoryT12.measure, "suffix", factoryT12.suffix),
+                values -> catalog.saveT12(new CatalogStore.T12Item(product.id, values.optString("name"),
+                        values.optString("first"), values.optString("second"), values.optString("third"),
+                        values.optString("measure"), values.optString("suffix"))))
+                .field("name", name).field("first", first).field("second", second).field("third", third)
+                .field("measure", measure).field("suffix", suffix).start();
+        if (form != null) {
+            Button undo = secondaryButton("Deshacer");
+            undo.setOnClickListener(v -> showUndo(form));
+            content.addView(undo);
+        }
 
         Button save = primaryButton("Guardar y generar");
         save.setOnClickListener(v -> {
@@ -1131,6 +1274,11 @@ public final class MainActivity extends Activity {
                 CatalogStore.T12Item savedProduct = new CatalogStore.T12Item(
                         id, productName, a, b, c, d, e);
                 catalog.saveT12(savedProduct);
+                JSONObject values = jsonOf("name", productName, "first", a, "second", b, "third", c,
+                        "measure", d, "suffix", e);
+                if (form != null) form.generated(values);
+                else ProductHistory.setGenerated(this, "T1.2", id, values);
+                editorAutoSave = null;
                 showCodeReview(productName, result.barcodePayload, result.finalCode,
                         BarcodeKind.CODE128, Origin.T12, true,
                         () -> showT12Editor(savedProduct));
@@ -1141,9 +1289,10 @@ public final class MainActivity extends Activity {
         content.addView(save);
 
         Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showT12Products(catalog.getT12()));
+        back.setOnClickListener(v -> { flushEditor(); showT12Products(catalog.getT12()); });
         content.addView(back);
         setScreen(content);
+        if (form != null) editorAutoSave = form::saveIfChanged;
     }
 
     private void updateT12Verifier(EditText measure, EditText verifier) {
@@ -1302,7 +1451,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showT2Editor(CatalogStore.T2Item product) {
-        currentBackAction = () -> showT2Products(catalog.getT2());
+        currentBackAction = () -> { flushEditor(); showT2Products(catalog.getT2()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T2 · Código nuevo" : "T2 · " + product.name);
         content.addView(body(isNew
@@ -1348,17 +1497,19 @@ public final class MainActivity extends Activity {
         third.addTextChangedListener(watcher);
         update.run();
 
-        Button reset = secondaryButton("Restablecer valores originales");
-        reset.setOnClickListener(v -> {
-            CatalogStore.T2Item original = isNew ? null : catalog.getOriginalT2(product.id);
-            CatalogStore.T2Item values = original != null ? original : product;
-            name.setText(values == null ? "" : values.name);
-            first.setText(values == null ? "" : values.productCode);
-            second.setText(values == null ? "" : values.quantity);
-            third.setText(values == null ? "" : values.unitPrice);
-            toast(original != null ? "Valores originales recuperados." : "Campos restablecidos.");
-        });
-        content.addView(reset);
+        CatalogStore.T2Item factoryT2 = isNew ? null : catalog.getOriginalT2(product.id);
+        final ProductForm form = isNew ? null : new ProductForm("T2", product.id,
+                factoryT2 == null ? null : jsonOf("name", factoryT2.name, "productCode", factoryT2.productCode,
+                        "quantity", factoryT2.quantity, "unitPrice", factoryT2.unitPrice),
+                values -> catalog.saveT2(new CatalogStore.T2Item(product.id, values.optString("name"),
+                        values.optString("quantity"), values.optString("unitPrice"), values.optString("productCode"))))
+                .field("name", name).field("productCode", first).field("quantity", second)
+                .field("unitPrice", third).start();
+        if (form != null) {
+            Button undo = secondaryButton("Deshacer");
+            undo.setOnClickListener(v -> showUndo(form));
+            content.addView(undo);
+        }
 
         Button save = primaryButton("Guardar y generar");
         save.setOnClickListener(v -> {
@@ -1376,6 +1527,10 @@ public final class MainActivity extends Activity {
                 String id = isNew ? catalog.newId("t2") : product.id;
                 CatalogStore.T2Item savedProduct = new CatalogStore.T2Item(id, productName, b, c, d);
                 catalog.saveT2(savedProduct);
+                JSONObject values = jsonOf("name", productName, "productCode", d, "quantity", b, "unitPrice", c);
+                if (form != null) form.generated(values);
+                else ProductHistory.setGenerated(this, "T2", id, values);
+                editorAutoSave = null;
                 showCodeReview(productName, result.finalCode, BarcodeKind.EAN13, Origin.T2, true,
                         () -> showT2Editor(savedProduct));
             } catch (IllegalArgumentException error) {
@@ -1385,9 +1540,10 @@ public final class MainActivity extends Activity {
         content.addView(save);
 
         Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showT2Products(catalog.getT2()));
+        back.setOnClickListener(v -> { flushEditor(); showT2Products(catalog.getT2()); });
         content.addView(back);
         setScreen(content);
+        if (form != null) editorAutoSave = form::saveIfChanged;
     }
 
     private void showCodeReview(String productName, String finalCode, BarcodeKind kind,
@@ -2526,6 +2682,8 @@ public final class MainActivity extends Activity {
     }
 
     private void setScreen(LinearLayout content) {
+        // Al salir de un producto, sus campos se quedan guardados.
+        flushEditor();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Neu.BG);

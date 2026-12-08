@@ -145,55 +145,124 @@ object CatalogBackup {
     /** Escribe el respaldo en un archivo que eligió el usuario (Drive, Descargas, etc.). */
     @JvmStatic
     fun writeTo(context: Context, uri: Uri) {
+        val text = exportText(context)
         context.contentResolver.openOutputStream(uri, "wt")?.use {
-            it.write(exportText(context).toByteArray(Charsets.UTF_8))
+            it.write(text.toByteArray(Charsets.UTF_8))
         } ?: throw IllegalStateException("No se pudo abrir el archivo.")
+        remember(context, text)
     }
 
     /**
-     * Respaldo automático en Descargas/Cornucopia: un archivo por día, que se actualiza
-     * solo si el catálogo cambió. Sobrevive aunque se desinstale la app. No lanza errores.
+     * Respaldo programado (4:00 PM y 00:00, ver [BackupScheduler]) en Descargas/Cornucopia:
+     * `cornucopia-auto-AAAAMMDD-1600.json` / `-0000.json`. Solo se escribe si el catálogo
+     * cambió desde el respaldo automático anterior. Sobrevive aunque se desinstale la app.
+     * No lanza errores.
      */
     @JvmStatic
-    fun autoBackup(context: Context) {
+    fun scheduledBackup(context: Context, slotTime: Long, label: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         runCatching {
             val state = context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
             val exported = export(context)
             val hash = (exported.getJSONObject("secciones").toString() +
                 exported.optJSONObject("fotos")?.toString().orEmpty()).hashCode()
+            // El horario cuenta como hecho aunque no haya cambios (no se repite al abrir la app).
+            state.edit().putLong("slot", maxOf(slotTime, state.getLong("slot", 0))).apply()
             if (state.getInt("hash", 0) == hash && state.contains("hash")) return
-            val text = exported.toString(2).toByteArray(Charsets.UTF_8)
-            val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-            val name = "cornucopia-auto-$day.json"
-            val resolver = context.contentResolver
-            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            var uri: Uri? = null
-            resolver.query(
-                collection, arrayOf(MediaStore.Downloads._ID),
-                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
-                arrayOf(name, "$AUTO_FOLDER/"), null
-            )?.use { c ->
-                if (c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(collection, c.getLong(0))
-            }
-            val target = uri ?: resolver.insert(collection, ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/json")
-                put(MediaStore.Downloads.RELATIVE_PATH, AUTO_FOLDER)
-            }) ?: return
-            resolver.openOutputStream(target, "wt")?.use { it.write(text) }
+            val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(slotTime))
+            val name = "cornucopia-auto-$day-$label.json"
+            val text = exported.toString(2)
+            writeDownload(context, name, text)
             state.edit().putInt("hash", hash).putLong("time", System.currentTimeMillis())
                 .putString("file", name).apply()
         }
+    }
+
+    /** Copia de seguridad antes de importar (siempre se escribe). */
+    @JvmStatic
+    fun safetyBackup(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val name = "cornucopia-seguridad-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json"
+            writeDownload(context, name, exportText(context))
+        }
+    }
+
+    /** Último horario programado que ya se procesó (ms). */
+    @JvmStatic
+    fun lastScheduledSlot(context: Context): Long =
+        context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getLong("slot", 0)
+
+    private fun writeDownload(context: Context, name: String, text: String) {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        var uri: Uri? = null
+        resolver.query(
+            collection, arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
+            arrayOf(name, "$AUTO_FOLDER/"), null
+        )?.use { c ->
+            if (c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(collection, c.getLong(0))
+        }
+        val target = uri ?: resolver.insert(collection, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.RELATIVE_PATH, AUTO_FOLDER)
+        }) ?: return
+        resolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        remember(context, text)
+    }
+
+    // ------------------------------------------------------------------ último respaldo
+
+    private const val LAST_FILE = "ultimo-respaldo.json"
+
+    /** Copia interna del último respaldo escrito (para DESHACER → valores originales). */
+    @JvmStatic
+    internal fun remember(context: Context, text: String) {
+        runCatching { java.io.File(context.filesDir, LAST_FILE).writeText(text, Charsets.UTF_8) }
+    }
+
+    /**
+     * El último respaldo: la copia interna; si aún no hay (respaldos hechos antes de la
+     * 1.20), el archivo más reciente de Descargas/Cornucopia que la app pueda leer.
+     */
+    @JvmStatic
+    fun lastBackupJson(context: Context): JSONObject? {
+        val file = java.io.File(context.filesDir, LAST_FILE)
+        if (file.exists()) return runCatching { migrate(JSONObject(file.readText(Charsets.UTF_8))) }.getOrNull()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            resolver.query(
+                collection, arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.RELATIVE_PATH}=? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE 'cornucopia-%.json'",
+                arrayOf("$AUTO_FOLDER/"), "${MediaStore.Downloads.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val uri = android.content.ContentUris.withAppendedId(collection, c.getLong(0))
+                    val text = runCatching {
+                        resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    }.getOrNull() ?: continue
+                    val json = runCatching { JSONObject(text) }.getOrNull() ?: continue
+                    remember(context, text)
+                    return@runCatching migrate(json)
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     /** "Último respaldo automático: …" para la pantalla de respaldo. */
     @JvmStatic
     fun lastAutoBackupText(context: Context): String {
         val state = context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-        if (!state.contains("time")) return "AÚN NO HAY RESPALDO AUTOMÁTICO."
+        val next = BackupScheduler.next(System.currentTimeMillis())
+        val nextText = "PRÓXIMO: " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(next.time))
+        if (!state.contains("time")) return "AÚN NO HAY RESPALDO AUTOMÁTICO (4:00 PM Y 12:00 AM).\n$nextText"
         val time = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(state.getLong("time", 0)))
-        return "ÚLTIMO RESPALDO AUTOMÁTICO: $time\nDESCARGAS/CORNUCOPIA/${state.getString("file", "")}"
+        return "ÚLTIMO RESPALDO AUTOMÁTICO: $time\nDESCARGAS/CORNUCOPIA/${state.getString("file", "")}\n$nextText"
     }
 
     // ------------------------------------------------------------------ importar
@@ -299,9 +368,8 @@ object CatalogBackup {
      */
     @JvmStatic
     fun importBackup(context: Context, parsed: Parsed, replace: Boolean): Int {
-        // Respaldo de seguridad de lo actual (se fuerza aunque no haya cambios).
-        context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
-        autoBackup(context)
+        // Copia de seguridad de lo actual antes de cambiar nada.
+        safetyBackup(context)
 
         val prefs = context.getSharedPreferences(CATALOG_PREFS, Context.MODE_PRIVATE)
         val edit = prefs.edit()

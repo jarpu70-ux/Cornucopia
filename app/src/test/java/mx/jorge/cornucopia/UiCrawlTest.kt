@@ -107,8 +107,9 @@ class UiCrawlTest {
         // Cada camino empieza desde el mismo estado.
         for (name in listOf("cod_catalog_v1", "cornucopia_backup", "cornucopia_form", "cornucopia_history",
                 "cornucopia_print", "cornucopia_print_log", "cornucopia_printer_status", "cornucopia_recipes",
-                "cornucopia_rolls", "niimbot_automation"))
+                "cornucopia_rolls", "niimbot_automation", "cornucopia_product_history"))
             ctx.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(ctx.filesDir, "ultimo-respaldo.json").delete()
         val store = CatalogStore(ctx)
         store.saveScanned(CatalogStore.ScannedItem("s1", "NUEZ PECANA", "7501055363056", "EAN13", "500"))
         store.saveScanned(CatalogStore.ScannedItem("s2", "ALMENDRA", "96385074", "EAN8", "250"))

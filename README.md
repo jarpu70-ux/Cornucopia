@@ -1,8 +1,16 @@
-# Cornucopia 1.19
+# Cornucopia 1.20
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.20
+
+- **DESHACER** en los productos de T1, T1.2, T1.3, T2 y T3 (reemplaza a "Restablecer"). Ofrece:
+  - **VALORES ANTERIORES**: los de la última vez que se pulsó GUARDAR Y GENERAR.
+  - **VALORES ORIGINALES**: los de fábrica si el producto viene con la app; si no, los del último respaldo; si no hay respaldo, los mismos que los anteriores.
+- Al salir de la pantalla de un producto (VOLVER, atrás, inicio o cerrar la app) se guarda lo que tengan sus campos. Si el nombre queda vacío, se conserva el anterior.
+- **Respaldo automático solo a las 4:00 PM y a las 12:00 AM** (`cornucopia-auto-AAAAMMDD-1600.json` / `-0000.json` en Descargas/Cornucopia), aunque la app esté cerrada y solo si el catálogo cambió. Si el teléfono estaba apagado a esa hora, se hace al encender o al abrir la app. Antes de importar se guarda una copia de seguridad (`cornucopia-seguridad-…`).
 
 ## Cambios de la 1.19
 
