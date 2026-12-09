@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,6 +90,15 @@ class MainActivity : Activity() {
                 "DESCONECTA LA IMPRESORA DE NIIMBOT Y DE CORNUCOPIA ANTES DE USARLA."
         ).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(18)) })
 
+        root.addView(label("PRUEBAS 0.4: REPETIR EL AJUSTE QUE HACE AL CERRAR LA TAPA (SIN GASTAR ETIQUETAS)"))
+        root.addView(button("A · TRABAJO VACÍO", orange) { withPermission { emptyJob() } })
+        root.addView(text("INICIA Y TERMINA UNA IMPRESIÓN SIN PÁGINAS. AL TERMINAR UN TRABAJO, LA IMPRESORA SACA Y REGRESA EL PAPEL: " +
+            "PUEDE QUE LO REGRESE HASTA EL HUECO.").apply { textSize = 12f; setPadding(0, 0, 0, dp(8)) })
+        root.addView(button("B · CAMBIAR TIPO DE PAPEL (5 → 1)", orange) { withPermission { labelTypeCycle() } })
+        root.addView(text("CAMBIA A PAPEL TRANSPARENTE Y REGRESA A ETIQUETAS CON HUECO; AL CAMBIAR EL TIPO LA IMPRESORA PODRÍA VOLVER A BUSCAR EL HUECO.").apply {
+            textSize = 12f; setPadding(0, 0, 0, dp(20))
+        })
+
         root.addView(button("CALIBRAR AVANCE DEL ROLLO", orange) { withPermission { calibrateFeed() } })
         root.addView(text("NUEVO, PARA LA D11_H: ES EL MISMO COMANDO QUE «CALIBRACIÓN DE AVANCE DE PAPEL» DE LA APP NIIMBOT (0x59). " +
             "PUEDE AVANZAR UNA O VARIAS ETIQUETAS HASTA ENCONTRAR EL HUECO.").apply {
@@ -137,6 +147,35 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ acciones
+
+    /** A: PrintStart → PrintEnd sin páginas. */
+    private fun emptyJob() {
+        run("PROBANDO TRABAJO VACÍO…") { printer ->
+            log("SetLabelType (0x23) 1")
+            logReply(printer.command(Opcodes.SET_LABEL_TYPE, byteArrayOf(1), Opcodes.R_SET_LABEL, 5_000L))
+            log("PrintStart (0x01)")
+            logReply(printer.command(Opcodes.PRINT_START, byteArrayOf(0, 1, 0, 0, 0, 0, 0, 1, 0), Opcodes.R_PRINT_START, 5_000L))
+            log("PrintEnd (0xF3)")
+            logReply(printer.command(Opcodes.PRINT_END, byteArrayOf(1), Opcodes.R_PRINT_END, 20_000L))
+            "LISTO. ¿EL PAPEL SALIÓ Y REGRESÓ? ¿QUEDÓ EN EL HUECO?"
+        }
+    }
+
+    /** B: tipo de papel 5 (transparente) y de vuelta a 1 (con hueco). */
+    private fun labelTypeCycle() {
+        run("CAMBIANDO EL TIPO DE PAPEL…") { printer ->
+            log("SetLabelType (0x23) 5")
+            logReply(printer.command(Opcodes.SET_LABEL_TYPE, byteArrayOf(5), Opcodes.R_SET_LABEL, 10_000L))
+            delay(1_500)
+            log("SetLabelType (0x23) 1")
+            logReply(printer.command(Opcodes.SET_LABEL_TYPE, byteArrayOf(1), Opcodes.R_SET_LABEL, 20_000L))
+            "LISTO (QUEDÓ EN ETIQUETAS CON HUECO). ¿EL PAPEL SE MOVIÓ?"
+        }
+    }
+
+    private fun logReply(reply: NiimbotPrinter.RawReply) {
+        log("Respuesta 0x%02X: %s".format(reply.type, reply.hex.ifEmpty { "(sin datos)" }))
+    }
 
     private fun calibrateFeed() {
         val type = feedField.text.toString().trim().toIntOrNull()?.coerceIn(0, 255) ?: 1
@@ -216,6 +255,8 @@ class MainActivity : Activity() {
     private fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
         return when {
+            m.contains("timeout", true) && (m.contains("PrintEnd", true) || m.contains("SetLabelType", true)) ->
+                "LA IMPRESORA NO RESPONDIÓ A ESE PASO (VER REGISTRO). REVISA SI SE MOVIÓ EL PAPEL."
             m.contains("timeout", true) && m.contains("CalibrateHeight", true) ->
                 "LA IMPRESORA NO RESPONDIÓ A LA CALIBRACIÓN EN 30 SEGUNDOS. REVISA SI AVANZÓ PAPEL Y DÓNDE SE DETUVO."
             m.contains("timeout", true) && m.contains("LabelPositioning", true) ->
