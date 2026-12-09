@@ -10,6 +10,11 @@ object Opcodes {
     const val SET_LABEL_TYPE   = 0x23
     /** Experimental: documentado por la comunidad (printers.niim.blue), efecto no confirmado. */
     const val LABEL_POSITIONING_CALIBRATION = 0x8E
+    /**
+     * Calibración de avance del rollo ("Paper feed calibration" de la app NIIMBOT).
+     * Documentado por la comunidad (hass-niimbot); el dato es el tipo de papel (1 = con huecos).
+     */
+    const val CALIBRATE_HEIGHT = 0x59
     const val GET_INFO         = 0x40
     const val ROW_INDEXED      = 0x83
     const val ROW_EMPTY        = 0x84
@@ -28,6 +33,7 @@ object Opcodes {
     const val R_SET_DENSITY   = 0x31
     const val R_SET_LABEL     = 0x33
     const val R_LABEL_POSITIONING_CALIBRATION = 0x8F
+    const val R_CALIBRATE_HEIGHT = 0x69
     const val R_PRINT_STATUS  = 0xB3
     const val R_CAPABILITIES  = 0xBF
     const val R_HEARTBEAT     = 0xD9
@@ -63,7 +69,8 @@ object Opcodes {
     private val NAMES = mapOf(
         PRINT_START to "PrintStart", SET_RTC to "SetRtc", SET_PAGE_SIZE to "SetPageSize",
         GET_RFID to "GetRfid", SET_DENSITY to "SetDensity", SET_LABEL_TYPE to "SetLabelType",
-        GET_INFO to "GetInfo", ROW_INDEXED to "RowIndexed", ROW_EMPTY to "RowEmpty",
+        GET_INFO to "GetInfo", CALIBRATE_HEIGHT to "CalibrateHeight", R_CALIBRATE_HEIGHT to "ackCalibrateHeight",
+        LABEL_POSITIONING_CALIBRATION to "LabelPositioningCalibration", R_LABEL_POSITIONING_CALIBRATION to "ackLabelPositioning", ROW_INDEXED to "RowIndexed", ROW_EMPTY to "RowEmpty",
         ROW_BITMAP to "RowBitmap", PRINT_STATUS to "PrintStatus",
         GET_CAPABILITIES to "GetCapabilities", HEARTBEAT to "Heartbeat",
         PAGE_END to "PageEnd", PRINT_END to "PrintEnd",

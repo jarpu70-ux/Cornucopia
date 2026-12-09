@@ -166,7 +166,8 @@ Antes de imprimir directo, la D110_M debe estar **desconectada de la app NIIMBOT
 
 La carpeta `ajuste/` es una app mínima, **Ajuste**, que se instala junto a Cornucopia (`mx.jorge.cornucopia.ajuste`) para re-acomodar el rollo después de cortar:
 
-- **AJUSTAR PAPEL**: manda el comando LabelPositioningCalibration (0x8E). Es experimental: la comunidad lo documenta, pero no se sabe con certeza qué hace en la D110_M.
+- **CALIBRAR AVANCE DEL ROLLO** (0.3, para la D11_H): manda CalibrateHeight (0x59), el mismo comando que «Calibración de avance de papel» de la app NIIMBOT, con el tipo de papel (1 = etiquetas con hueco). Puede avanzar una o varias etiquetas hasta encontrar el hueco. Registra la respuesta cruda para saber si la impresora lo aceptó.
+- **AJUSTAR POSICIÓN (0x8E)**: LabelPositioningCalibration. Es experimental: en otros modelos avanza unos 15 cm de papel.
 - **ETIQUETA EN BLANCO**: imprime una etiqueta vacía para que la impresora avance hasta el siguiente hueco. Es seguro, pero gasta una etiqueta.
 
 Se compila con su propio flujo; el APK queda en **Actions → Build Ajuste APK → Artifacts → Ajuste-debug-apk**.

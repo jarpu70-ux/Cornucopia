@@ -246,6 +246,36 @@ class NiimbotPrinter(
         return p.data.isNotEmpty() && p.data[0].toInt() == 1
     }
 
+    /** Respuesta cruda de [command]: tipo y bytes, para registrar lo que contestó la impresora. */
+    data class RawReply(val type: Int, val data: ByteArray) {
+        val hex: String get() = data.joinToString(" ") { "%02X".format(it) }
+        val unsupported: Boolean get() = type == Opcodes.R_UNSUPPORTED
+        val error: Boolean get() = type == Opcodes.R_ERROR
+    }
+
+    /**
+     * EXPERIMENTAL. Manda [type] con [data] y espera [expect], un error (0xDB) o "no
+     * soportado" (0x00). No lanza error por 0xDB ni 0x00: los devuelve para registrarlos.
+     */
+    suspend fun command(type: Int, data: ByteArray, expect: Int, timeoutMs: Long = 20_000L): RawReply {
+        val req = NiimbotPacket(type, data)
+        val waiter = scope.async {
+            packets.filter { it.type == expect || it.type == Opcodes.R_ERROR || it.type == Opcodes.R_UNSUPPORTED }.first()
+        }
+        val resp = try {
+            send(req)
+            withTimeoutOrNull(timeoutMs) { waiter.await() }
+        } finally {
+            waiter.cancel()
+        }
+        if (resp == null) throw NiimbotException("timeout waiting for ${Opcodes.name(expect)} after ${req.name}")
+        return RawReply(resp.type, resp.data)
+    }
+
+    /** Calibración de avance del rollo (0x59 → 0x69). [paperType] 1 = etiquetas con huecos. */
+    suspend fun calibrateRollFeed(paperType: Int = 1, timeoutMs: Long = 30_000L): RawReply =
+        command(Opcodes.CALIBRATE_HEIGHT, byteArrayOf(paperType.toByte()), Opcodes.R_CALIBRATE_HEIGHT, timeoutMs)
+
     suspend fun readStatus(): PrintStatus {
         val p = transceive(NiimbotPacket(Opcodes.PRINT_STATUS, byteArrayOf(1)), Opcodes.R_PRINT_STATUS)
         val d = p.data
@@ -282,7 +312,10 @@ class NiimbotPrinter(
             waiter.cancel()
         }
         if (resp == null) throw NiimbotException("timeout waiting for ${Opcodes.name(expect)} after ${req.name}")
-        if (resp.type == Opcodes.R_ERROR) throw NiimbotException("printer returned error after ${req.name}")
+        if (resp.type == Opcodes.R_ERROR) {
+            val code = resp.data.firstOrNull()?.let { " (code 0x%02X)".format(it) }.orEmpty()
+            throw NiimbotException("printer returned error after ${req.name}$code")
+        }
         return resp
     }
 

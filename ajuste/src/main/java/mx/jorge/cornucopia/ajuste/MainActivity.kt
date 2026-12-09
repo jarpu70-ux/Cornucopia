@@ -20,6 +20,7 @@ import android.widget.TextView
 import com.muse.niimbot.NiimbotException
 import com.muse.niimbot.NiimbotPrinter
 import com.muse.niimbot.NiimbotPrinterConnector
+import com.muse.niimbot.Opcodes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,11 +32,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Ajuste: app mínima para re-acomodar el rollo de la D110_M después de cortar,
+ * Ajuste: app mínima para re-acomodar el rollo (D11_H o D110_M) después de cortar,
  * sin tocar Cornucopia.
  *
- * - AJUSTAR PAPEL: comando LabelPositioningCalibration (0x8E). EXPERIMENTAL: la
- *   comunidad lo documenta pero no sabe exactamente qué hace.
+ * - CALIBRAR AVANCE DEL ROLLO (0.3): CalibrateHeight (0x59 → 0x69), el botón
+ *   "Calibración de avance de papel" de la app NIIMBOT; el dato es el tipo de papel.
+ * - AJUSTAR POSICIÓN: LabelPositioningCalibration (0x8E). EXPERIMENTAL: en otros
+ *   modelos avanza unos 15 cm ("Calibrate Label Offset").
  * - ETIQUETA EN BLANCO: imprime una etiqueta vacía; la impresora avanza hasta el
  *   siguiente hueco entre etiquetas. Seguro, pero gasta una etiqueta.
  */
@@ -47,6 +50,7 @@ class MainActivity : Activity() {
     private var pending: (() -> Unit)? = null
 
     private lateinit var valueField: EditText
+    private lateinit var feedField: EditText
     private lateinit var statusText: TextView
     private lateinit var logText: TextView
     private val buttons = ArrayList<Button>()
@@ -85,19 +89,23 @@ class MainActivity : Activity() {
                 "DESCONECTA LA IMPRESORA DE NIIMBOT Y DE CORNUCOPIA ANTES DE USARLA."
         ).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(18)) })
 
-        root.addView(button("AJUSTAR PAPEL", orange) { withPermission { calibrate() } })
-        root.addView(text("EXPERIMENTAL: COMANDO DE CALIBRACIÓN DE POSICIÓN DE NIIMBOT. PUEDE AVANZAR UN POCO DE PAPEL.").apply {
+        root.addView(button("CALIBRAR AVANCE DEL ROLLO", orange) { withPermission { calibrateFeed() } })
+        root.addView(text("NUEVO, PARA LA D11_H: ES EL MISMO COMANDO QUE «CALIBRACIÓN DE AVANCE DE PAPEL» DE LA APP NIIMBOT (0x59). " +
+            "PUEDE AVANZAR UNA O VARIAS ETIQUETAS HASTA ENCONTRAR EL HUECO.").apply {
+            textSize = 12f; setPadding(0, 0, 0, dp(8))
+        })
+        root.addView(label("TIPO DE PAPEL (1 = ETIQUETAS CON HUECO)"))
+        feedField = numberField("1")
+        root.addView(feedField, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        root.addView(button("AJUSTAR POSICIÓN (0x8E)", Color.parseColor("#B85A1C")) { withPermission { calibrate() } }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(20)
+        })
+        root.addView(text("EXPERIMENTAL: «CALIBRAR POSICIÓN DE LA ETIQUETA». EN OTROS MODELOS AVANZA UNOS 15 CM DE PAPEL.").apply {
             textSize = 12f; setPadding(0, 0, 0, dp(8))
         })
         root.addView(label("VALOR DEL COMANDO (EXPERIMENTAL)"))
-        valueField = EditText(this).apply {
-            setText("1")
-            inputType = InputType.TYPE_CLASS_NUMBER
-            textSize = 16f
-            setTextColor(ink)
-            background = rounded(Color.WHITE, Color.parseColor("#CDB592"))
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
+        valueField = numberField("1")
         root.addView(valueField, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         root.addView(button("ETIQUETA EN BLANCO", brown) { withPermission { blankLabel() } }.apply {
@@ -130,13 +138,34 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ acciones
 
+    private fun calibrateFeed() {
+        val type = feedField.text.toString().trim().toIntOrNull()?.coerceIn(0, 255) ?: 1
+        run("CALIBRANDO EL AVANCE DEL ROLLO…") { printer ->
+            log("CalibrateHeight (0x59) tipo=$type")
+            describe(printer.calibrateRollFeed(type), "LA IMPRESORA ACEPTÓ LA CALIBRACIÓN")
+        }
+    }
+
     private fun calibrate() {
         val value = valueField.text.toString().trim().toIntOrNull()?.coerceIn(0, 255) ?: 1
-        run("AJUSTANDO PAPEL…") { printer ->
+        run("AJUSTANDO LA POSICIÓN…") { printer ->
             log("LabelPositioningCalibration (0x8E) valor=$value")
-            val accepted = printer.labelPositioningCalibration(value)
-            log("Respuesta 0x8F: ${if (accepted) "01 aceptado" else "rechazado"}")
-            if (accepted) "LA IMPRESORA ACEPTÓ EL AJUSTE." else "LA IMPRESORA RECHAZÓ EL AJUSTE."
+            describe(
+                printer.command(Opcodes.LABEL_POSITIONING_CALIBRATION, byteArrayOf(value.toByte()),
+                    Opcodes.R_LABEL_POSITIONING_CALIBRATION),
+                "LA IMPRESORA ACEPTÓ EL AJUSTE",
+            )
+        }
+    }
+
+    /** Registra la respuesta cruda y la traduce. */
+    private fun describe(reply: NiimbotPrinter.RawReply, accepted: String): String {
+        log("Respuesta 0x%02X: %s".format(reply.type, reply.hex.ifEmpty { "(sin datos)" }))
+        return when {
+            reply.unsupported -> "ESTA IMPRESORA NO RECONOCE EL COMANDO (RESPONDIÓ 0x00)."
+            reply.error -> "LA IMPRESORA RESPONDIÓ CON ERROR ${reply.hex}."
+            reply.data.firstOrNull()?.toInt() == 1 -> "$accepted. REVISA SI EL PAPEL QUEDÓ EN EL HUECO."
+            else -> "RESPUESTA ${reply.hex.ifEmpty { "VACÍA" }}. REVISA SI EL PAPEL QUEDÓ EN EL HUECO."
         }
     }
 
@@ -187,6 +216,10 @@ class MainActivity : Activity() {
     private fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
         return when {
+            m.contains("timeout", true) && m.contains("CalibrateHeight", true) ->
+                "LA IMPRESORA NO RESPONDIÓ A LA CALIBRACIÓN EN 30 SEGUNDOS. REVISA SI AVANZÓ PAPEL Y DÓNDE SE DETUVO."
+            m.contains("timeout", true) && m.contains("LabelPositioning", true) ->
+                "LA IMPRESORA NO RESPONDIÓ AL AJUSTE DE POSICIÓN. PUEDE QUE ESTE MODELO NO LO SOPORTE."
             m.contains("timeout", true) && m.contains("0x8E", true) ->
                 "LA IMPRESORA NO RESPONDIÓ AL AJUSTE. PUEDE QUE ESTE MODELO NO LO SOPORTE: USA ETIQUETA EN BLANCO."
             m.contains("timeout waiting", true) && m.contains("8F", true) ->
@@ -234,6 +267,15 @@ class MainActivity : Activity() {
         logLines.add("$time $line")
         while (logLines.size > 40) logLines.removeAt(0)
         logText.text = logLines.joinToString("\n")
+    }
+
+    private fun numberField(value: String) = EditText(this).apply {
+        setText(value)
+        inputType = InputType.TYPE_CLASS_NUMBER
+        textSize = 16f
+        setTextColor(ink)
+        background = rounded(Color.WHITE, Color.parseColor("#CDB592"))
+        setPadding(dp(14), dp(10), dp(14), dp(10))
     }
 
     private fun text(value: String) = TextView(this).apply {
