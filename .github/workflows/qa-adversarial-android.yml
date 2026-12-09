@@ -1,0 +1,279 @@
+name: QA adversarial Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa-adversarial]
+    paths:
+      - '.github/workflows/qa-adversarial-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  adversarial:
+    name: Integridad y validación adversarial
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Preparar pruebas temporales
+        shell: bash
+        run: |
+          cat > app/src/test/java/mx/jorge/cornucopia/AdversarialAuditTest.kt <<'KOTLIN'
+          package mx.jorge.cornucopia
+
+          import android.content.Context
+          import android.net.Uri
+          import androidx.test.core.app.ApplicationProvider
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import org.junit.Assert.*
+          import org.junit.Before
+          import org.junit.Test
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.Shadows.shadowOf
+          import org.robolectric.annotation.Config
+          import java.io.ByteArrayInputStream
+
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [34])
+          class AdversarialAuditTest {
+              private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+              @Before fun clean() {
+                  for (name in listOf("cod_catalog_v1", "cornucopia_backup", "cornucopia_product_history"))
+                      ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+                  java.io.File(ctx.filesDir, "ultimo-respaldo.json").delete()
+              }
+              private fun read(json: JSONObject): CatalogBackup.Parsed {
+                  val uri = Uri.parse("content://prueba/audit-${json.toString().hashCode()}.json")
+                  shadowOf(ctx.contentResolver).registerInputStream(uri, ByteArrayInputStream(json.toString().toByteArray(Charsets.UTF_8)))
+                  return CatalogBackup.read(ctx, uri)
+              }
+              private fun seed(): CatalogStore {
+                  val s = CatalogStore(ctx)
+                  s.saveT2(CatalogStore.T2Item("qa-only", "QA TEMP", "10", "1.5", "0201999"))
+                  return s
+              }
+              private fun backupWith(value: Any) = JSONObject().put("formato", 1).put("app", "QA").put("fecha", "2026-12-08")
+                  .put("secciones", JSONObject().put("t2", value))
+              private fun assertMalformedPreserves(value: Any) {
+                  val before = seed().t2.map { it.id }.sorted()
+                  try { CatalogBackup.importBackup(ctx, read(backupWith(value)), true) }
+                  catch (_: IllegalArgumentException) { /* rejection is permitted */ }
+                  assertEquals("QA-01: un respaldo inválido no debe borrar productos", before, CatalogStore(ctx).t2.map { it.id }.sorted())
+              }
+              @Test fun malformedSectionString_preservesProducts() = assertMalformedPreserves("no es lista")
+              @Test fun malformedSectionNull_preservesProducts() = assertMalformedPreserves(JSONObject.NULL)
+              @Test fun malformedEntries_preserveProducts() = assertMalformedPreserves(JSONArray().put(42).put("basura"))
+              @Test fun validEmptySection_canReplace() {
+                  seed()
+                  CatalogBackup.importBackup(ctx, read(backupWith(JSONArray())), true)
+                  assertTrue("Control: una lista explícitamente vacía sí puede reemplazar", CatalogStore(ctx).t2.isEmpty())
+              }
+              @Test fun validBackupRoundTrip_preservesProducts() {
+                  val before = seed().t2.map { it.id }.sorted()
+                  val backup = CatalogBackup.export(ctx)
+                  CatalogBackup.importBackup(ctx, read(backup), true)
+                  assertEquals(before, CatalogStore(ctx).t2.map { it.id }.sorted())
+              }
+              private fun t2Accepted(code: String): Boolean = CodeDetails.analyze(BarcodeKind.EAN13, code, null, null)
+                  .any { it.level == BarcodeImage.Level.OK && it.text.contains("FORMA DE T2") }
+              @Test fun validT2_isRecognized() {
+                  val base = "020199900150"
+                  assertTrue(t2Accepted(base + FormulaEngine.gs1CheckDigit(base)))
+              }
+              @Test fun wrongT2CheckDigit_isNotMarkedValid() {
+                  val base = "020199900150"
+                  val digit = (FormulaEngine.gs1CheckDigit(base) + 1) % 10
+                  assertFalse("QA-06: verificador incorrecto marcado como válido", t2Accepted(base + digit))
+              }
+              @Test fun nonNumericGs1Input_isRejected() {
+                  try { FormulaEngine.gs1CheckDigit("12A45"); fail("QA-09: entrada no numérica aceptada") }
+                  catch (_: IllegalArgumentException) { }
+              }
+          }
+          KOTLIN
+          mkdir -p qa-meta
+          git rev-parse HEAD > qa-meta/commit.txt
+      - name: Ejecutar pruebas adversariales
+        run: gradle :app:testDebugUnitTest --tests 'mx.jorge.cornucopia.AdversarialAuditTest' --no-daemon --continue
+      - name: Guardar resultados incluso si fallan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cornucopia-QA-Adversarial
+          path: |
+            qa-meta/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/
+  emulator:
+    name: Android real emulado (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Compilar APK original
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Preparar pruebas de interfaz
+        shell: bash
+        run: |
+          mkdir -p qa-emulator
+          git rev-parse HEAD > qa-emulator/commit.txt
+          cat > qa-emulator-tests.py <<'PYTHON'
+          import subprocess, time, re, pathlib, traceback, xml.etree.ElementTree as ET, json, unittest
+          from xml.sax.saxutils import escape
+
+          OUT = pathlib.Path('qa-emulator'); OUT.mkdir(exist_ok=True)
+          PKG = 'mx.jorge.cornucopia'
+
+          def adb(*args, timeout=30):
+              return subprocess.check_output(['adb', *args], timeout=timeout)
+          def shell(*args):
+              return adb('shell', *args).decode(errors='replace').strip()
+          def dump():
+              shell('uiautomator','dump','/sdcard/qa-window.xml')
+              return ET.fromstring(adb('exec-out','cat','/sdcard/qa-window.xml'))
+          def norm(s): return ' '.join(s.upper().split())
+          def matching(root, text):
+              return [n for n in root.iter('node') if any(norm(n.get(k,''))==norm(text) for k in ('text','content-desc')) and n.get('enabled')=='true']
+          def tap_node(n):
+              a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds','')))
+              assert c>a and d>b, 'Control sin superficie visible'
+              shell('input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(.35)
+          def wait_for(text, seconds=15):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  root=dump(); found=matching(root,text)
+                  if found: return found[0]
+                  time.sleep(.3)
+              raise AssertionError('Control no visible: '+text)
+          def tap(text, scroll=False):
+              if scroll:
+                  for _ in range(5):
+                      root=dump(); found=matching(root,text)
+                      if found: tap_node(found[0]); return
+                      b=root.find('.//node[@scrollable="true"]')
+                      if b is None: break
+                      x1,y1,x2,y2=map(int,re.findall(r'\d+',b.get('bounds',''))); x=(x1+x2)//2
+                      shell('input','swipe',str(x),str(y1+int(.8*(y2-y1))),str(x),str(y1+int(.3*(y2-y1))),'400'); time.sleep(.4)
+              tap_node(wait_for(text))
+          def start():
+              shell('am','start','-W','-n',PKG+'/.MainActivity'); wait_for('BUSCAR')
+          def key(n): shell('input','keyevent',str(n)); time.sleep(.4)
+          def edit(old,new):
+              n=wait_for(old); assert n.get('class')=='android.widget.EditText'
+              tap_node(n); key(123)
+              shell('input','keyevent',*(['67']*len(old)))
+              shell('input','text',new); time.sleep(.4)
+              wait_for(new)
+          def open_t1():
+              tap('T1 CODE 128',True); tap('PYMAM',True); wait_for('01025')
+          def search(q):
+              tap('BUSCAR'); shell('input','text',q); time.sleep(.5)
+          def evidence(name):
+              try: (OUT/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
+              except Exception: pass
+              try: (OUT/(name+'.xml')).write_bytes(ET.tostring(dump(),encoding='utf-8'))
+              except Exception: pass
+
+          class AndroidQA(unittest.TestCase):
+              def setUp(self):
+                  self.addCleanup(evidence,self._testMethodName)
+                  shell('am','force-stop',PKG); shell('pm','clear',PKG)
+                  shell('settings','put','secure','show_ime_with_hard_keyboard','0')
+                  start()
+              def test_search_and_return(self):
+                  search('pymam')
+                  wait_for('PYMAM / T1'); wait_for('PYMAM / T1.2')
+                  tap('PYMAM / T1'); wait_for('01025'); key(4)
+                  wait_for('PYMAM / T1'); wait_for('PYMAM / T1.2')
+              def test_generation_gallery_and_png(self):
+                  open_t1(); tap('GUARDAR Y GENERAR',True); tap('GENERAR IMAGEN',True)
+                  tap('GUARDAR EN GALERÍA',True)
+                  # Verify the app's success indicator, not merely absence of exceptions.
+                  # The success button is disabled, so inspect all displayed texts.
+                  end=time.monotonic()+30
+                  while time.monotonic()<end:
+                      root=dump()
+                      if any(norm(n.get('text',''))=='GUARDADO' for n in root.iter('node')): break
+                  else: self.fail('No apareció confirmación GUARDADO')
+                  wait_for('VER EN GALERÍA')
+                  paths=[p for p in shell('find','/sdcard/Pictures/Cornucopia','-type','f').splitlines() if p.lower().endswith('.png')]
+                  self.assertTrue(paths,'No se encontró PNG en Pictures/Cornucopia')
+                  import shlex
+                  image=adb('exec-out','cat',shlex.quote(paths[-1])); self.assertTrue(image.startswith(b'\x89PNG\r\n\x1a\n'))
+                  (OUT/'generated.png').write_bytes(image)
+              def test_background_and_resume(self):
+                  open_t1(); tap('GUARDAR Y GENERAR',True); tap('GENERAR IMAGEN',True)
+                  wait_for('GUARDAR EN GALERÍA'); key(3); shell('am','start','-W','-n',PKG+'/.MainActivity')
+                  wait_for('GUARDAR EN GALERÍA')
+              def test_edit_persists_after_exit_and_process_restart(self):
+                  open_t1(); edit('01025','01234')
+                  # Explicit navigation flushes the form; don't assume force-stop alone autosaves.
+                  tap('VOLVER',True); wait_for('PYMAM'); shell('am','force-stop',PKG); start()
+                  tap('T1 CODE 128',True); tap('PYMAM',True); wait_for('01234')
+              def test_invalid_weight_does_not_generate(self):
+                  open_t1(); edit('01025','12'); tap('GUARDAR Y GENERAR',True)
+                  wait_for('REVISA LAS CIFRAS'); self.assertFalse(matching(dump(),'GENERAR IMAGEN'))
+
+          if __name__=='__main__':
+              adb('install','-r','app/build/outputs/apk/debug/app-debug.apk',timeout=120)
+              shell('input','keyevent','82')
+              shell('wm','size','1080x2400'); shell('wm','density','360')
+              result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(AndroidQA))
+              (OUT/'result.json').write_text(json.dumps(dict(tests=result.testsRun,failures=[(str(t),m) for t,m in result.failures],errors=[(str(t),m) for t,m in result.errors],passed=result.wasSuccessful()),indent=2))
+              (OUT/'logcat.txt').write_bytes(adb('logcat','-d','-t','4000',timeout=60))
+              raise SystemExit(0 if result.wasSuccessful() else 1)
+          PYTHON
+      - name: Ejecutar en emulador Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disable-animations: true
+          enable-hw-keyboard: true
+          script: python3 qa-emulator-tests.py
+      - name: Guardar capturas, XML y resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cornucopia-QA-Emulator
+          path: qa-emulator/
