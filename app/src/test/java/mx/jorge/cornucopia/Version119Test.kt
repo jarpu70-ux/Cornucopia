@@ -88,23 +88,32 @@ class Version119Test {
         clean()
         val fresh = CatalogStore(ctx)
         fresh.saveT3(CatalogStore.T3Item("t3-1", "CREMA", "20000999", "40", "1"))
-        CatalogBackup.importBackup(ctx, CatalogBackup.read(ctx, backupUri(exported)), false)
+        val result = CatalogBackup.importWithConflicts(ctx, CatalogBackup.read(ctx, backupUri(exported)), false)
 
+        // 1.23: el PYMAM editado (mismo nombre, otro precio) ya no se duplica: se pregunta.
         val store = CatalogStore(ctx)
-        assertTrue("PYMAM editado entra", store.t1.any { it.name == "PYMAM" && it.price == "003500" })
-        assertTrue("el de fábrica sigue", store.t1.any { it.name == "PYMAM" && it.price == "003200" })
-        assertEquals(5, store.t1.size)
+        assertEquals(listOf("T1 · PYMAM"), result.conflicts.map { it.label })
+        assertEquals("003200", result.conflicts.single().mine.optString("price"))
+        assertEquals("003500", result.conflicts.single().incoming.optString("price"))
+        assertEquals(4, store.t1.size)
         assertTrue(store.t3.any { it.name == "QUESO" })
         assertTrue(store.t3.any { it.name == "CREMA" })
         assertEquals("ids distintos", 2, store.t3.map { it.id }.toSet().size)
         assertTrue(store.t12.any { it.name == "PYMAM CHICO" })
 
-        // Importar otra vez no duplica nada.
-        CatalogBackup.importBackup(ctx, CatalogBackup.read(ctx, backupUri(exported)), false)
-        val again = CatalogStore(ctx)
-        assertEquals(5, again.t1.size)
-        assertEquals(2, again.t3.size)
-        assertEquals(store.t12.size, again.t12.size)
+        // SÍ: tu PYMAM toma los valores del respaldo, sin duplicarse.
+        assertTrue(CatalogBackup.replaceWith(ctx, result.conflicts.single()))
+        val replaced = CatalogStore(ctx)
+        assertEquals(4, replaced.t1.size)
+        assertEquals("003500", replaced.t1.single { it.id == "t1-1" }.price)
+
+        // Importar otra vez no duplica nada ni pregunta.
+        val again = CatalogBackup.importWithConflicts(ctx, CatalogBackup.read(ctx, backupUri(exported)), false)
+        assertTrue(again.conflicts.isEmpty())
+        val after = CatalogStore(ctx)
+        assertEquals(4, after.t1.size)
+        assertEquals(2, after.t3.size)
+        assertEquals(store.t12.size, after.t12.size)
     }
 
     private fun jpegUri(): Uri {

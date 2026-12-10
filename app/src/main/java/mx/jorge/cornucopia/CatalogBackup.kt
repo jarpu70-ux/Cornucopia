@@ -367,7 +367,59 @@ object CatalogBackup {
      * Devuelve cuántos productos se agregaron o reemplazaron.
      */
     @JvmStatic
-    fun importBackup(context: Context, parsed: Parsed, replace: Boolean): Int {
+    /**
+     * Producto del respaldo con el mismo nombre que uno tuyo en la misma sección, pero con otros
+     * valores. COMBINAR ya no lo agrega como copia: se pregunta si se sustituye.
+     */
+    class Conflict internal constructor(
+        @JvmField val section: String,
+        @JvmField val currentId: String,
+        @JvmField val name: String,
+        @JvmField val mine: JSONObject,
+        @JvmField val incoming: JSONObject,
+    ) {
+        /** "T1 · PYMAM" */
+        val label: String get() = "${LABELS[section] ?: section} · ${name.trim().uppercase(Locale.ROOT)}"
+        val mineText: String get() = values(mine)
+        val incomingText: String get() = values(incoming)
+
+        private fun values(item: JSONObject): String =
+            (SIGNATURE[section] ?: emptyList()).filter { it != "name" }
+                .joinToString(" · ") { item.optString(it).trim().ifEmpty { "—" } }
+    }
+
+    class ImportResult internal constructor(@JvmField val changed: Int, @JvmField val conflicts: List<Conflict>)
+
+    /** Importa sin preguntar: en COMBINAR, los productos con el mismo nombre se quedan como los tienes. */
+    @JvmStatic
+    fun importBackup(context: Context, parsed: Parsed, replace: Boolean): Int =
+        importWithConflicts(context, parsed, replace).changed
+
+    /** SÍ: tu producto toma los valores del respaldo (conserva su id, no se duplica). */
+    @JvmStatic
+    fun replaceWith(context: Context, conflict: Conflict): Boolean {
+        val key = SECTIONS[conflict.section] ?: return false
+        val prefs = context.getSharedPreferences(CATALOG_PREFS, Context.MODE_PRIVATE)
+        val list = runCatching { JSONArray(prefs.getString(key, "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            if (item.optString("id") != conflict.currentId) continue
+            val replacement = JSONObject(conflict.incoming.toString())
+            replacement.put("id", conflict.currentId)
+            replacement.remove("ubicacion")
+            list.put(i, replacement)
+            prefs.edit().putString(key, list.toString()).apply()
+            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
+            return true
+        }
+        return false
+    }
+
+    private fun nameKey(item: JSONObject): String = Search.normalize(item.optString("name"))
+
+    @JvmStatic
+    fun importWithConflicts(context: Context, parsed: Parsed, replace: Boolean): ImportResult {
+        val conflicts = ArrayList<Conflict>()
         // Copia de seguridad de lo actual antes de cambiar nada.
         safetyBackup(context)
 
@@ -390,15 +442,25 @@ object CatalogBackup {
                 val ids = HashSet<String>()
                 val payloads = HashMap<String, String>() // código → id (catálogo)
                 val signatures = HashSet<String>()
+                val byName = HashMap<String, MutableList<JSONObject>>() // nombre → tus productos (T1…T3)
                 for (i in 0 until current.length()) current.optJSONObject(i)?.let {
                     ids.add(it.optString(idKey)); payloads[it.optString("payload")] = it.optString(idKey)
                     signature(name, it)?.let { sig -> signatures.add(sig) }
+                    if (SIGNATURE.containsKey(name) && nameKey(it).isNotEmpty()) byName.getOrPut(nameKey(it)) { ArrayList() }.add(it)
                 }
                 for (i in 0 until incoming.length()) {
                     val item = JSONObject(incoming.getJSONObject(i).toString())
                     val sig = signature(name, item)
                     // Ya está igual (mismo nombre y mismos campos): no se duplica.
                     if (sig != null && sig in signatures) continue
+                    // Mismo nombre en la misma sección pero otros valores: no se duplica; se pregunta.
+                    val sameName = if (sig != null) byName[nameKey(item)] else null
+                    if (!sameName.isNullOrEmpty()) {
+                        val mine = sameName.firstOrNull { it.optString(idKey) == item.optString(idKey) } ?: sameName.first()
+                        conflicts.add(Conflict(name, mine.optString(idKey), item.optString("name"),
+                            JSONObject(mine.toString()), JSONObject(item.toString())))
+                        continue
+                    }
                     if (name == "catalogo" && item.optString("payload") in payloads) {
                         // Ya lo tienes: solo se trae su foto si al tuyo le falta.
                         payloads[item.optString("payload")]?.let { photoMoves[item.optString("id")] = it }
@@ -413,6 +475,7 @@ object CatalogBackup {
                     if (name == "papelera") photoIdOf(name, item)?.let { photoMoves[it] = it }
                     ids.add(item.optString(idKey))
                     sig?.let { signatures.add(it) }
+                    if (sig != null && nameKey(item).isNotEmpty()) byName.getOrPut(nameKey(item)) { ArrayList() }.add(item)
                     payloads[item.optString("payload")] = item.optString(idKey)
                     current.put(item); changed++
                 }
@@ -428,7 +491,7 @@ object CatalogBackup {
             ProductPhotos.fromBase64(context, toId, data)
         }
         context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
-        return changed
+        return ImportResult(changed, conflicts)
     }
 
     private fun signature(section: String, item: JSONObject): String? {

@@ -1,8 +1,12 @@
-# Cornucopia 1.22
+# Cornucopia 1.23
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.23
+
+- **COMBINAR ya no duplica**: si un producto del respaldo tiene el mismo nombre que uno tuyo en la misma sección (T1, T1.2, T1.3, T2 o T3) pero otros valores, no se agrega como copia. Al terminar sale una sola ventana **¿SUSTITUIR?** con la lista: **SÍ** (tus productos toman los valores del respaldo), **NO** (se quedan como los tienes) o **REVISAR** (uno por uno, con tus valores y los del respaldo). Los productos nuevos se agregan como antes.
 
 ## Cambios de la 1.22
 

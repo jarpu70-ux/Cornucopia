@@ -647,14 +647,70 @@ public final class MainActivity extends Activity {
 
     private void finishImport(CatalogBackup.Parsed parsed, boolean replace) {
         try {
-            int changed = CatalogBackup.importBackup(this, parsed, replace);
+            CatalogBackup.ImportResult result = CatalogBackup.importWithConflicts(this, parsed, replace);
             showHome();
-            showAlert("Respaldo importado", replace
-                    ? "El catálogo quedó igual al respaldo."
-                    : (changed == 0 ? "No había productos nuevos: ya tenías todo." : "Se agregaron " + changed + " productos."));
+            if (result.conflicts.isEmpty()) {
+                showImportSummary(replace, result.changed, 0);
+            } else {
+                askReplace(result.changed, result.conflicts);
+            }
         } catch (Exception error) {
             showAlert("No se pudo importar", message(error));
         }
+    }
+
+    /** COMBINAR: productos con el mismo nombre y otros valores. SÍ, NO o REVISAR (uno por uno). */
+    private void askReplace(int added, List<CatalogBackup.Conflict> conflicts) {
+        StringBuilder list = new StringBuilder();
+        int shown = Math.min(conflicts.size(), 8);
+        for (int i = 0; i < shown; i++) list.append("• ").append(conflicts.get(i).getLabel()).append('\n');
+        if (conflicts.size() > shown) list.append("… Y ").append(conflicts.size() - shown).append(" MÁS\n");
+        String intro = conflicts.size() == 1
+                ? "1 PRODUCTO DEL RESPALDO YA EXISTE CON EL MISMO NOMBRE PERO OTROS VALORES:"
+                : conflicts.size() + " PRODUCTOS DEL RESPALDO YA EXISTEN CON EL MISMO NOMBRE PERO OTROS VALORES:";
+        new AlertDialog.Builder(this)
+                .setTitle("¿SUSTITUIR?")
+                .setMessage(intro + "\n\n" + list
+                        + "\nSÍ: TOMAN LOS VALORES DEL RESPALDO.\nNO: SE QUEDAN COMO LOS TIENES.\nREVISAR: UNO POR UNO.")
+                .setCancelable(false)
+                .setPositiveButton("SÍ", (d, w) -> {
+                    int replaced = 0;
+                    for (CatalogBackup.Conflict c : conflicts) if (CatalogBackup.replaceWith(this, c)) replaced++;
+                    showImportSummary(false, added, replaced);
+                })
+                .setNegativeButton("NO", (d, w) -> showImportSummary(false, added, 0))
+                .setNeutralButton("REVISAR", (d, w) -> reviewConflict(conflicts, 0, added, 0))
+                .show();
+    }
+
+    private void reviewConflict(List<CatalogBackup.Conflict> conflicts, int index, int added, int replaced) {
+        if (index >= conflicts.size()) {
+            showImportSummary(false, added, replaced);
+            return;
+        }
+        CatalogBackup.Conflict c = conflicts.get(index);
+        new AlertDialog.Builder(this)
+                .setTitle("¿SUSTITUIR? (" + (index + 1) + " DE " + conflicts.size() + ")")
+                .setMessage(c.getLabel() + "\n\nTUYO:\n" + c.getMineText() + "\n\nDEL RESPALDO:\n" + c.getIncomingText())
+                .setCancelable(false)
+                .setPositiveButton("SÍ", (d, w) -> reviewConflict(conflicts, index + 1, added,
+                        replaced + (CatalogBackup.replaceWith(this, c) ? 1 : 0)))
+                .setNegativeButton("NO", (d, w) -> reviewConflict(conflicts, index + 1, added, replaced))
+                .show();
+    }
+
+    private void showImportSummary(boolean replace, int added, int replaced) {
+        showHome();
+        String text;
+        if (replace) {
+            text = "El catálogo quedó igual al respaldo.";
+        } else if (added == 0 && replaced == 0) {
+            text = "No había productos nuevos: ya tenías todo.";
+        } else {
+            text = (added == 1 ? "Se agregó 1 producto." : "Se agregaron " + added + " productos.")
+                    + (replaced == 0 ? "" : replaced == 1 ? " Se sustituyó 1." : " Se sustituyeron " + replaced + ".");
+        }
+        showAlert("Respaldo importado", text);
     }
 
     @Override
