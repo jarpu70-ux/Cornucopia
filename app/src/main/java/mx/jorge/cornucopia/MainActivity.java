@@ -209,35 +209,39 @@ public final class MainActivity extends Activity {
         history.setOnClickListener(v -> showHistory());
         content.addView(history);
 
-        // Cuatro botones de metal cepillado, sin nombre: T1 (carpeta con T1, T1.2 y T1.3), T2, T3 y Catálogo.
-        int size = Math.min(dp(150), (getResources().getDisplayMetrics().widthPixels - dp(40) - dp(20)) / 2);
-        View t1 = metalButton(R.drawable.home_t1, "T1", size, v -> showT1Folder());
-        View t2 = metalButton(R.drawable.home_t2, "T2", size, v -> showT2Products(catalog.getT2()));
-        View t3 = metalButton(R.drawable.home_t3, "T3", size, v -> showT3Products(catalog.getT3()));
-        View scannedCatalog = metalButton(R.drawable.home_catalogo, "CATÁLOGO", size, v -> showScannedCatalog());
-        addMetalRow(content, size, t1, t2);
-        addMetalRow(content, size, t3, scannedCatalog);
+        // Cuatro botones de metal liso, sin nombre, del tamaño de los rectángulos de antes:
+        // T1 (carpeta con T1, T1.2 y T1.3), T2, T3 y Catálogo.
+        View t1 = metalButton(R.drawable.home_metal_plata, R.drawable.home_t1, "T1", v -> showT1Folder());
+        View t2 = metalButton(R.drawable.home_metal_azul, R.drawable.home_t2, "T2", v -> showT2Products(catalog.getT2()));
+        View t3 = metalButton(R.drawable.home_metal_plata, R.drawable.home_t3, "T3", v -> showT3Products(catalog.getT3()));
+        View scannedCatalog = metalButton(R.drawable.home_metal_plata, R.drawable.home_catalogo, "CATÁLOGO", v -> showScannedCatalog());
+        addMetalRow(content, t1, t2);
+        addMetalRow(content, t3, scannedCatalog);
         navTab = NavBar.Tab.HOME;
         setScreen(content);
     }
 
-    /** Botón cuadrado de metal cepillado (la imagen ya trae sus esquinas redondeadas). */
-    private View metalButton(int imageRes, String label, int size, View.OnClickListener action) {
+    /** Alto visible de los botones de metal: el mismo de los rectángulos de antes (70dp menos la sombra). */
+    static final int METAL_HEIGHT_DP = 56;
+
+    /** Botón rectangular de metal liso: fondo de metal y el dibujo encima sin deformarse. */
+    private View metalButton(int metalRes, int imageRes, String label, View.OnClickListener action) {
         android.widget.ImageButton button = new android.widget.ImageButton(this);
+        button.setBackgroundResource(metalRes);
         button.setImageResource(imageRes);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        button.setBackground(null);
         button.setPadding(0, 0, 0, 0);
         button.setContentDescription(label);
-        final float radius = size * 0.18f;
-        // Sombra con la forma del botón y destello al tocarlo sin salirse de las esquinas.
+        final float radius = dp(15);
+        // Esquinas redondeadas, sombra con la forma del botón y destello al tocarlo.
         button.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
             public void getOutline(View view, android.graphics.Outline outline) {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
             }
         });
-        button.setElevation(dp(8));
+        button.setClipToOutline(true);
+        button.setElevation(dp(6));
         android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
         mask.setCornerRadius(radius);
         mask.setColor(Color.WHITE);
@@ -247,18 +251,21 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private void addMetalRow(LinearLayout content, int size, View left, View right) {
+    /** Dos botones por fila, alineados con las orillas visibles de los demás botones. */
+    private void addMetalRow(LinearLayout content, View left, View right) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_HORIZONTAL);
         row.setClipChildren(false);
         row.setClipToPadding(false);
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(size, size);
-        l.setMargins(0, 0, dp(20), 0);
+        int m = Neu.marginPx(this);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dp(METAL_HEIGHT_DP), 1f);
+        l.setMargins(m, 0, m, 0);
+        LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, dp(METAL_HEIGHT_DP), 1f);
+        r.setMargins(m, 0, m, 0);
         row.addView(left, l);
-        row.addView(right, new LinearLayout.LayoutParams(size, size));
+        row.addView(right, r);
         LinearLayout.LayoutParams rowParams = matchWrap();
-        rowParams.setMargins(0, dp(18), 0, 0);
+        rowParams.setMargins(0, dp(14), 0, 0);
         content.addView(row, rowParams);
     }
 

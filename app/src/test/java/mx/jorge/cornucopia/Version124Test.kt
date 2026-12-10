@@ -63,7 +63,7 @@ class Version124Test {
         val activity = start()
         val metal = activity.metal()
         assertEquals(listOf("T1", "T2", "T3", "CATÁLOGO"), metal.map { it.contentDescription.toString() })
-        assertTrue(metal.all { it.width == it.height && it.width > 0 })
+        assertTrue(metal.all { it.width > 0 && it.height > 0 })
         val buttons = views(activity.window.decorView).filterIsInstance<Button>().filter { it.isShown }
         assertFalse(buttons.any { it.text.contains("CODE 128") || it.text.toString() == "CATÁLOGO" })
         val history = buttons.single { it.text.startsWith("HISTORIAL") }
