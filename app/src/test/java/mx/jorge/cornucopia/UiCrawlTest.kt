@@ -75,8 +75,8 @@ class UiCrawlTest {
             iconButtons(activity.window.decorView).map { "NAV:${it.contentDescription}" }
     }
 
-    /** Íconos tocables: la banda inferior y la lupa (CALIBRACIÓN abre otra actividad). */
-    private val navLabels = setOf("INICIO", "RESPALDO", "ESCANEAR", "PAPELERA", "BUSCAR")
+    /** Íconos tocables: la banda inferior, la lupa y los botones de metal del inicio (CALIBRACIÓN abre otra actividad). */
+    private val navLabels = setOf("INICIO", "RESPALDO", "ESCANEAR", "PAPELERA", "BUSCAR", "T1", "T2", "T3", "CATÁLOGO")
 
     private fun iconButtons(root: View): List<android.widget.ImageButton> {
         val out = ArrayList<android.widget.ImageButton>()

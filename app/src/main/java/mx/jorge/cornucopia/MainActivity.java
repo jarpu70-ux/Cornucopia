@@ -200,34 +200,92 @@ public final class MainActivity extends Activity {
         android.graphics.drawable.Drawable clock = getDrawable(R.drawable.ic_clock).mutate();
         clock.setTint(Color.WHITE);
         clock.setBounds(0, 0, dp(22), dp(22));
-        history.setCompoundDrawablesRelative(clock, null, null, null);
+        // Texto centrado: un espacio invisible del mismo tamaño que el reloj del otro lado.
+        android.graphics.drawable.ColorDrawable balance = new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+        balance.setBounds(0, 0, dp(22), dp(22));
+        history.setCompoundDrawablesRelative(clock, null, balance, null);
         history.setCompoundDrawablePadding(dp(12));
-        history.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        history.setGravity(Gravity.CENTER);
         history.setOnClickListener(v -> showHistory());
         content.addView(history);
 
-        Button t1 = primaryButton("T1\nCODE 128");
-        t1.setOnClickListener(v -> showT1Products(catalog.getT1()));
-        Button t12 = primaryButton("T1.2\nCODE 128");
-        t12.setOnClickListener(v -> showT12Products(catalog.getT12()));
-        Button t2 = primaryButton("T2\nEAN-13");
-        t2.setOnClickListener(v -> showT2Products(catalog.getT2()));
-        Button t13 = primaryButton("T1.3\nCODE 128");
-        t13.setOnClickListener(v -> showT13Products(catalog.getT13()));
-        Button t3 = primaryButton("T3\nCODE 128");
-        t3.setOnClickListener(v -> showT3Products(catalog.getT3()));
-        Button scannedCatalog = primaryButton("Catálogo");
-        scannedCatalog.setOnClickListener(v -> showScannedCatalog());
-
-        tile(t1, R.drawable.ic_barcode);
-        tile(t12, R.drawable.ic_barcode);
-        tile(t13, R.drawable.ic_barcode);
-        tile(t2, R.drawable.ic_barcode);
-        tile(t3, R.drawable.ic_barcode);
-        tile(scannedCatalog, R.drawable.ic_grid);
-        addGrid(content, t1, t12, t13, t2, t3, scannedCatalog);
+        // Cuatro botones de metal cepillado, sin nombre: T1 (carpeta con T1, T1.2 y T1.3), T2, T3 y Catálogo.
+        int size = Math.min(dp(150), (getResources().getDisplayMetrics().widthPixels - dp(40) - dp(20)) / 2);
+        View t1 = metalButton(R.drawable.home_t1, "T1", size, v -> showT1Folder());
+        View t2 = metalButton(R.drawable.home_t2, "T2", size, v -> showT2Products(catalog.getT2()));
+        View t3 = metalButton(R.drawable.home_t3, "T3", size, v -> showT3Products(catalog.getT3()));
+        View scannedCatalog = metalButton(R.drawable.home_catalogo, "CATÁLOGO", size, v -> showScannedCatalog());
+        addMetalRow(content, size, t1, t2);
+        addMetalRow(content, size, t3, scannedCatalog);
         navTab = NavBar.Tab.HOME;
         setScreen(content);
+    }
+
+    /** Botón cuadrado de metal cepillado (la imagen ya trae sus esquinas redondeadas). */
+    private View metalButton(int imageRes, String label, int size, View.OnClickListener action) {
+        android.widget.ImageButton button = new android.widget.ImageButton(this);
+        button.setImageResource(imageRes);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setBackground(null);
+        button.setPadding(0, 0, 0, 0);
+        button.setContentDescription(label);
+        final float radius = size * 0.18f;
+        // Sombra con la forma del botón y destello al tocarlo sin salirse de las esquinas.
+        button.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        button.setElevation(dp(8));
+        android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+        mask.setCornerRadius(radius);
+        mask.setColor(Color.WHITE);
+        button.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x40000000), null, mask));
+        button.setOnClickListener(action);
+        return button;
+    }
+
+    private void addMetalRow(LinearLayout content, int size, View left, View right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(size, size);
+        l.setMargins(0, 0, dp(20), 0);
+        row.addView(left, l);
+        row.addView(right, new LinearLayout.LayoutParams(size, size));
+        LinearLayout.LayoutParams rowParams = matchWrap();
+        rowParams.setMargins(0, dp(18), 0, 0);
+        content.addView(row, rowParams);
+    }
+
+    /** Carpeta T1: abre T1, T1.2 o T1.3. */
+    private void showT1Folder() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        AlertDialog folder = new AlertDialog.Builder(this)
+                .setTitle("T1")
+                .setView(box)
+                .setNegativeButton("CERRAR", null)
+                .create();
+        Button t1 = primaryButton("T1\nCODE 128");
+        t1.setOnClickListener(v -> { folder.dismiss(); showT1Products(catalog.getT1()); });
+        Button t12 = primaryButton("T1.2\nCODE 128");
+        t12.setOnClickListener(v -> { folder.dismiss(); showT12Products(catalog.getT12()); });
+        Button t13 = primaryButton("T1.3\nCODE 128");
+        t13.setOnClickListener(v -> { folder.dismiss(); showT13Products(catalog.getT13()); });
+        for (Button b : new Button[]{t1, t12, t13}) {
+            tile(b, R.drawable.ic_barcode);
+            b.setMaxLines(2);
+            b.setTextSize(13f);
+            b.setMinHeight(dp(70));
+            box.addView(b, matchWrap());
+        }
+        folder.show();
     }
 
     /** Botón del inicio: tecla de goma con su ícono en un pozo hundido. */
@@ -237,30 +295,6 @@ public final class MainActivity extends Activity {
         b.setCompoundDrawablesRelativeWithIntrinsicBounds(Neu.iconWell(this, iconRes), null, null, null);
         b.setCompoundDrawablePadding(dp(10));
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-    }
-
-    /** Botones en dos columnas. */
-    private void addGrid(LinearLayout content, Button... buttons) {
-        for (int i = 0; i < buttons.length; i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int j = i; j < Math.min(i + 2, buttons.length); j++) {
-                Button b = buttons[j];
-                b.setMaxLines(2);
-                b.setTextSize(13f);
-                b.setMinHeight(dp(70));
-                int m = Neu.marginPx(this);
-                b.setPadding(m + dp(8), m + dp(6), m + dp(6), m + dp(6));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                lp.setMargins(0, 0, 0, 0);
-                row.addView(b, lp);
-            }
-            if (buttons.length - i == 1) {
-                View spacer = new View(this);
-                row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-            }
-            content.addView(row, matchWrap());
-        }
     }
 
     // ------------------------------------------------------------ historial y repetir

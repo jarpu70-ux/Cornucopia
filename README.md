@@ -1,8 +1,13 @@
-# Cornucopia 1.23
+# Cornucopia 1.24
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.24
+
+- **Inicio con cuatro botones de metal cepillado, sin nombre** (2 × 2): T1 (círculo naranja), T2 (flor dorada sobre azul), T3 (gotas roja y verde) y Catálogo (cuatro cuadros). T1 es una **carpeta**: al tocarlo aparecen T1, T1.2 y T1.3.
+- El texto de **HISTORIAL** va centrado.
 
 ## Cambios de la 1.23
 

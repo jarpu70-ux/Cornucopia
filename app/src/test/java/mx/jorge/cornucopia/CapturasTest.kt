@@ -53,14 +53,23 @@ class CapturasTest {
 
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         activity.capture("1-inicio")
+        val t1 = ArrayList<android.view.View>()
+        activity.window.decorView.findViewsWithText(t1, "T1", android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        t1.first().performClick(); idle()
+        val folder = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val root = folder.window!!.decorView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        File(out, "1b-carpeta-t1.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        folder.dismiss(); idle()
         activity.call("showScannedCatalog")
         activity.capture("2-catalogo")
         activity.call("showScannedProduct", CatalogStore.ScannedItem::class.java to CatalogStore(ctx).findScanned("s1"))
         activity.capture("3-producto-catalogo")
         val originClass = Class.forName("mx.jorge.cornucopia.MainActivity\$Origin")
         val home = originClass.enumConstants!!.first { (it as Enum<*>).name == "HOME" }
-        val t1 = FormulaEngine.calculateT1("2509999", "001500", "00750")
-        activity.call("showBarcode", String::class.java to null, String::class.java to t1, String::class.java to t1,
+        val code = FormulaEngine.calculateT1("2509999", "001500", "00750")
+        activity.call("showBarcode", String::class.java to null, String::class.java to code, String::class.java to code,
             BarcodeKind::class.java to BarcodeKind.CODE128, originClass to home, Runnable::class.java to null)
         activity.capture("4-escaneado-t1")
     }
