@@ -1,0 +1,37 @@
+name: Capturas Android
+
+# Dibuja las pantallas principales con Robolectric y las publica en la rama "capturas-android".
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: "true"
+          log-accepted-android-sdk-licenses: "false"
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Capturas
+        run: gradle :app:testDebugUnitTest --no-daemon --tests mx.jorge.cornucopia.CapturasTest
+      - name: Publicar en la rama capturas-android
+        run: |
+          cd app/build/qa/capturas
+          git init -q -b capturas-android
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Capturas de ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" capturas-android
