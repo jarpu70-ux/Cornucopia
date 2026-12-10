@@ -71,7 +71,21 @@ class UiCrawlTest {
             dialog.window?.decorView?.let { root -> buttons(root).filter { b -> out.none { it.endsWith(":${b.text}") } }.forEach { out.add("VIEW:${it.text}") } }
             return out
         }
-        return buttons(activity.window.decorView).map { "BTN:${it.text}" }
+        return buttons(activity.window.decorView).map { "BTN:${it.text}" } +
+            iconButtons(activity.window.decorView).map { "NAV:${it.contentDescription}" }
+    }
+
+    /** Íconos tocables: la banda inferior y la lupa (CALIBRACIÓN abre otra actividad). */
+    private val navLabels = setOf("INICIO", "RESPALDO", "ESCANEAR", "PAPELERA", "BUSCAR")
+
+    private fun iconButtons(root: View): List<android.widget.ImageButton> {
+        val out = ArrayList<android.widget.ImageButton>()
+        fun walk(v: View) {
+            if (v is android.widget.ImageButton && v.isShown && v.contentDescription?.toString() in navLabels) out.add(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+        return out
     }
 
     private fun press(activity: MainActivity, option: String) {
@@ -87,6 +101,10 @@ class UiCrawlTest {
             }
             option.startsWith("DLG:") -> (dialog as AlertDialog).getButton(option.split(":")[1].toInt()).performClick()
             option.startsWith("VIEW:") -> buttons(dialog!!.window!!.decorView).first { "VIEW:${it.text}" == option }.performClick()
+            option.startsWith("NAV:") -> {
+                if (dialog != null && dialog.isShowing) dialog.dismiss()
+                iconButtons(activity.window.decorView).first { "NAV:${it.contentDescription}" == option }.performClick()
+            }
             else -> {
                 if (dialog != null && dialog.isShowing) dialog.dismiss()
                 // Las horas del historial cambian entre corridas: se comparan sin dígitos.

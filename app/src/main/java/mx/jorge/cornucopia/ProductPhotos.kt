@@ -45,6 +45,26 @@ object ProductPhotos {
         return runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
     }
 
+    private val thumbs = android.util.LruCache<String, Bitmap>(80)
+
+    /** Vista previa pequeña para las listas (lado mayor ≈ [maxPx]); null si no tiene foto. */
+    @JvmStatic
+    fun thumbnail(context: Context, id: String, maxPx: Int): Bitmap? {
+        val f = file(context, id)
+        if (!f.exists() || f.length() == 0L) return null
+        val key = "$id:${f.lastModified()}:$maxPx"
+        thumbs.get(key)?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.absolutePath, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
+        val bitmap = runCatching {
+            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull() ?: return null
+        thumbs.put(key, bitmap)
+        return bitmap
+    }
+
     /** Copia la imagen (cámara o galería) como foto del producto, reducida. */
     @JvmStatic
     fun saveFrom(context: Context, id: String, uri: Uri) {

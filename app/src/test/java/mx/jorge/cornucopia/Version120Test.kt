@@ -129,7 +129,7 @@ class Version120Test {
         // 2) Cambiar otra vez y salir con VOLVER, sin generar: se conserva.
         activity.open("showT1Editor", CatalogStore.T1Item::class.java, CatalogStore(ctx).t1.first { it.id == factory.id })
         activity.field("000111").setText("000222")
-        activity.click("VOLVER")
+        activity.onBackPressed(); idle()
         val kept = CatalogStore(ctx).t1.first { it.id == factory.id }
         assertEquals("000222", kept.price)
 
@@ -142,7 +142,7 @@ class Version120Test {
         assertEquals(factory.price, price.text.toString())
 
         // 4) Lo restablecido se queda al salir.
-        activity.click("VOLVER")
+        activity.onBackPressed(); idle()
         assertEquals(factory.price, CatalogStore(ctx).t1.first { it.id == factory.id }.price)
     }
 

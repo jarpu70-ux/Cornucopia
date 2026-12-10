@@ -221,6 +221,13 @@ public final class CatalogStore {
         writeScanned(items);
     }
 
+    public ScannedItem findScanned(String id) {
+        for (ScannedItem item : getScanned()) {
+            if (item.id.equals(id)) return item;
+        }
+        return null;
+    }
+
     public ScannedItem findScannedByPayload(String payload) {
         if (payload == null) return null;
         for (ScannedItem item : getScanned()) {

@@ -1,8 +1,16 @@
-# Cornucopia 1.21
+# Cornucopia 1.22
 
 App Android basada en COD (T1, T1.2, T2, escáner, catálogo y papelera) con **impresión directa**
 en la NIIMBOT D110_M (etiquetas T14×50), sin pasar por la app oficial. Se instala junto a COD
 (`mx.jorge.cornucopia` ≠ `mx.jorge.codt1`). Estilo «Nácar» e icono de nautilus.
+
+## Cambios de la 1.22
+
+- **Banda inferior** en todas las pantallas (también en Calibración), solo con íconos: INICIO (casa), RESPALDO (nube), ESCÁNER (al centro, en una lente), CALIBRACIÓN (engrane) y PAPELERA. Se quitaron los botones INICIO y VOLVER de las pantallas (atrás del teléfono); se conserva CANCELAR al generar un producto de T1…T3.
+- **Inicio**: HISTORIAL ocupa el lugar de REPETIR ÚLTIMA IMPRESIÓN (ahí se repite cualquier impresión); se quitaron RESTAURAR ORIGINAL y los botones que pasaron a la banda.
+- **Código escaneado**: si un CODE 128 tiene la estructura y fórmula de T1, T1.2, T1.3 o T3, la línea verde lo dice, no aparecen campos y el botón AGREGAR A T… crea el producto repartiendo sus cifras (T3: el importe queda como precio y el peso en 1; T1.2: el sufijo se escribe después) y abre su pantalla para ponerle nombre. Orden: AGREGAR…, DETALLES, IMPRIMIR, GUARDAR EN GALERÍA, VER EN GALERÍA.
+- **Producto del Catálogo**: ACTUALIZAR, DETALLES, IMPRIMIR, GUARDAR EN GALERÍA, VER EN GALERÍA, FOTO DEL PRODUCTO y DESHACER (anteriores = último ACTUALIZAR; originales = último respaldo). Al salir conserva lo escrito.
+- **Lista del Catálogo**: vista previa de la foto a la izquierda de cada producto.
 
 ## Cambios de la 1.21
 

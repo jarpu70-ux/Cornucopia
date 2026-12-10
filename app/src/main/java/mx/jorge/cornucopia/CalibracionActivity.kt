@@ -3,6 +3,7 @@ package mx.jorge.cornucopia
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -76,7 +77,8 @@ class CalibracionActivity : Activity() {
         history = History(this)
         window.statusBarColor = Neu.BG
         window.navigationBarColor = Neu.BG
-        setContentView(buildUi())
+        // Misma banda inferior que el resto de la app.
+        setContentView(NavBar.wrap(this, buildUi(), NavBar.Tab.CALIBRATION) { tab -> goTo(tab) })
         restoreForm()
         refreshHeader()
         refreshPreview()
@@ -94,6 +96,17 @@ class CalibracionActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ interfaz
+
+    /** Botón de la banda: abre esa sección en la pantalla principal. */
+    private fun goTo(tab: NavBar.Tab) {
+        if (tab == NavBar.Tab.CALIBRATION || tab == NavBar.Tab.NONE) return
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_NAV, tab.name)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
+    }
 
     private fun buildUi(): View {
         val root = LinearLayout(this).apply {

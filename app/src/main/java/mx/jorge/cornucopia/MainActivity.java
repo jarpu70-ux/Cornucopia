@@ -103,9 +103,20 @@ public final class MainActivity extends Activity {
         handleLaunchIntent(intent);
     }
 
-    /** Botón REPETIR ÚLTIMA del widget. */
+    /** Botón REPETIR ÚLTIMA del widget, o un botón de la banda tocado en CALIBRACIÓN. */
     private void handleLaunchIntent(Intent intent) {
-        if (intent == null || !CornucopiaWidget.ACTION_REPEAT_LAST.equals(intent.getAction())) return;
+        if (intent == null) return;
+        String nav = intent.getStringExtra(EXTRA_NAV);
+        if (nav != null) {
+            intent.removeExtra(EXTRA_NAV);
+            try {
+                onNavSelected(NavBar.Tab.valueOf(nav));
+            } catch (IllegalArgumentException ignored) {
+                showHome();
+            }
+            return;
+        }
+        if (!CornucopiaWidget.ACTION_REPEAT_LAST.equals(intent.getAction())) return;
         intent.setAction(null);
         if (directPrinter.isBusy()) {
             toast("Ya hay una impresión en curso.");
@@ -181,20 +192,19 @@ public final class MainActivity extends Activity {
 
         addPrinterStatusCard(content);
 
+        // HISTORIAL (antes REPETIR ÚLTIMA IMPRESIÓN): ahí está la última etiqueta para repetirla.
         PrintLog.Request last = PrintLog.lastRequest(this);
-        if (last != null) {
-            Button repeat = primaryButton("Repetir última impresión\n" + lastLabel(last));
-            repeat.setTextSize(13f);
-            repeat.setMaxLines(2);
-            android.graphics.drawable.Drawable icon = getDrawable(R.drawable.ic_repeat).mutate();
-            icon.setTint(Color.WHITE);
-            icon.setBounds(0, 0, dp(22), dp(22));
-            repeat.setCompoundDrawablesRelative(icon, null, null, null);
-            repeat.setCompoundDrawablePadding(dp(12));
-            repeat.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            repeat.setOnClickListener(v -> repeatLastPrint());
-            content.addView(repeat);
-        }
+        Button history = primaryButton(last == null ? "Historial" : "Historial\nÚltima: " + lastLabel(last));
+        history.setTextSize(13f);
+        history.setMaxLines(2);
+        android.graphics.drawable.Drawable clock = getDrawable(R.drawable.ic_clock).mutate();
+        clock.setTint(Color.WHITE);
+        clock.setBounds(0, 0, dp(22), dp(22));
+        history.setCompoundDrawablesRelative(clock, null, null, null);
+        history.setCompoundDrawablePadding(dp(12));
+        history.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        history.setOnClickListener(v -> showHistory());
+        content.addView(history);
 
         Button t1 = primaryButton("T1\nCODE 128");
         t1.setOnClickListener(v -> showT1Products(catalog.getT1()));
@@ -209,45 +219,14 @@ public final class MainActivity extends Activity {
         Button scannedCatalog = primaryButton("Catálogo");
         scannedCatalog.setOnClickListener(v -> showScannedCatalog());
 
-        Button scannerButton = accentButton("Escanear\ncódigo");
-        scannerButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("ESCANEAR CÓDIGO")
-                .setItems(new String[]{
-                        "CON LA CÁMARA",
-                        "DESDE UNA IMAGEN DE LA GALERÍA",
-                        "VERIFICAR CALIDAD DE UNA ETIQUETA"}, (d, which) -> {
-                    if (which == 0) scanBarcode();
-                    else if (which == 1) pickImage(REQUEST_IMAGE_ADD);
-                    else chooseVerifySource();
-                })
-                .setNegativeButton("CANCELAR", null)
-                .show());
-        Button history = accentButton("Historial");
-        history.setOnClickListener(v -> showHistory());
-
-        Button calibration = secondaryButton("Calibración");
-        calibration.setOnClickListener(v -> startActivity(new Intent(this, CalibracionActivity.class)));
-        Button backup = secondaryButton("Respaldo");
-        backup.setOnClickListener(v -> showBackup());
-        Button trash = secondaryButton("Papelera");
-        trash.setOnClickListener(v -> showTrash());
-        Button restore = secondaryButton("Restaurar\noriginal");
-        restore.setOnClickListener(v -> confirmRestore());
-
         tile(t1, R.drawable.ic_barcode);
         tile(t12, R.drawable.ic_barcode);
         tile(t13, R.drawable.ic_barcode);
         tile(t2, R.drawable.ic_barcode);
         tile(t3, R.drawable.ic_barcode);
         tile(scannedCatalog, R.drawable.ic_grid);
-        tile(scannerButton, R.drawable.ic_scan);
-        tile(history, R.drawable.ic_clock);
-        tile(calibration, R.drawable.ic_sliders);
-        tile(backup, R.drawable.ic_cloud);
-        tile(trash, R.drawable.ic_trash);
-        tile(restore, R.drawable.ic_restore);
-        addGrid(content, t1, t12, t13, t2, t3, scannedCatalog, scannerButton, history,
-                calibration, backup, trash, restore);
+        addGrid(content, t1, t12, t13, t2, t3, scannedCatalog);
+        navTab = NavBar.Tab.HOME;
         setScreen(content);
     }
 
@@ -340,9 +319,6 @@ public final class MainActivity extends Activity {
                     .show());
             content.addView(clear);
         }
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
     }
 
@@ -485,9 +461,6 @@ public final class MainActivity extends Activity {
         again.setOnClickListener(v -> chooseVerifySource());
         content.addView(again);
 
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
     }
 
@@ -564,6 +537,7 @@ public final class MainActivity extends Activity {
     private void showBackup() {
         currentBackAction = this::showHome;
         LinearLayout content = screen("Respaldo");
+        navTab = NavBar.Tab.BACKUP;
         content.addView(body("Todo el catálogo (T1, T1.2, T1.3, T2, T3, Catálogo con sus fotos y Papelera) se guarda en un archivo; cada producto lleva su ubicación para volver a su sección al importar. "
                 + "Úsalo para no perder tus productos si desinstalas la app o cambias de teléfono."));
 
@@ -593,9 +567,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(load);
 
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
     }
 
@@ -847,9 +818,6 @@ public final class MainActivity extends Activity {
         Button add = accentButton("Agregar otro código");
         add.setOnClickListener(v -> showT1Editor(null));
         content.addView(add);
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         setScreen(content);
     }
 
@@ -880,9 +848,6 @@ public final class MainActivity extends Activity {
         Button add = accentButton("Agregar otro código");
         add.setOnClickListener(v -> showT13Editor(null));
         content.addView(add);
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         setScreen(content);
     }
 
@@ -967,9 +932,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(save);
 
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> { flushEditor(); showT13Products(catalog.getT13()); });
-        content.addView(back);
         setScreen(content);
         if (form != null) editorAutoSave = form::saveIfChanged;
     }
@@ -1001,9 +963,6 @@ public final class MainActivity extends Activity {
         Button add = accentButton("Agregar otro código");
         add.setOnClickListener(v -> showT3Editor(null));
         content.addView(add);
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         setScreen(content);
     }
 
@@ -1089,9 +1048,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(save);
 
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> { flushEditor(); showT3Products(catalog.getT3()); });
-        content.addView(back);
         setScreen(content);
         if (form != null) editorAutoSave = form::saveIfChanged;
     }
@@ -1185,9 +1141,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(save);
 
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> { flushEditor(); showT1Products(catalog.getT1()); });
-        content.addView(back);
         setScreen(content);
         if (form != null) editorAutoSave = form::saveIfChanged;
     }
@@ -1215,9 +1168,6 @@ public final class MainActivity extends Activity {
         Button add = accentButton("Agregar otro código");
         add.setOnClickListener(v -> showT12Editor(null));
         content.addView(add);
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         setScreen(content);
     }
 
@@ -1301,9 +1251,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(save);
 
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> { flushEditor(); showT12Products(catalog.getT12()); });
-        content.addView(back);
         setScreen(content);
         if (form != null) editorAutoSave = form::saveIfChanged;
     }
@@ -1340,9 +1287,6 @@ public final class MainActivity extends Activity {
         Button add = accentButton("Agregar otro código");
         add.setOnClickListener(v -> showT2Editor(null));
         content.addView(add);
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         setScreen(content);
     }
 
@@ -1552,9 +1496,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(save);
 
-        Button back = secondaryButton("Volver");
-        back.setOnClickListener(v -> { flushEditor(); showT2Products(catalog.getT2()); });
-        content.addView(back);
         setScreen(content);
         if (form != null) editorAutoSave = form::saveIfChanged;
     }
@@ -1593,16 +1534,6 @@ public final class MainActivity extends Activity {
                 productName, barcodePayload, displayCode, kind, origin, editAction));
         content.addView(ok);
 
-        Button back = secondaryButton(origin == Origin.HOME ? "Inicio" : "Volver");
-        back.setOnClickListener(v -> {
-            if (origin == Origin.T1) showT1Products(catalog.getT1());
-            else if (origin == Origin.T12) showT12Products(catalog.getT12());
-            else if (origin == Origin.T2) showT2Products(catalog.getT2());
-            else if (origin == Origin.T3) showT3Products(catalog.getT3());
-            else if (origin == Origin.T13) showT13Products(catalog.getT13());
-            else showHome();
-        });
-        content.addView(back);
         setScreen(content);
     }
 
@@ -1621,14 +1552,22 @@ public final class MainActivity extends Activity {
         TextView verified = body("Verificación correcta");
         String verifiedText = "VERIFICACIÓN CORRECTA: LA IMAGEN REPRESENTA EXACTAMENTE "
                 + displayCode + ".";
-        // Código escaneado: con qué producto de la app coincide y dónde está.
+        // Código escaneado: con qué producto de la app coincide, dónde está y si tiene la
+        // estructura y fórmula de T1, T1.2, T1.3 o T3.
+        final List<String> tSections = origin == Origin.HOME ? productSectionsFor(kind, payload) : new ArrayList<>();
         if (origin == Origin.HOME) {
             try {
-                verifiedText += "\n" + upper(CodeDetails.matchSummary(kind, payload, catalog));
+                boolean found = !CodeDetails.locate(kind, payload, catalog).isEmpty();
+                if (found || tSections.isEmpty()) verifiedText += "\n" + upper(CodeDetails.matchSummary(kind, payload, catalog));
+                if (!tSections.isEmpty()) {
+                    verifiedText += "\nTIENE LA ESTRUCTURA Y FÓRMULA DE " + String.join(" Y ", tSections) + ".";
+                }
             } catch (Exception ignored) {
                 // Si algo falla al buscar, la pantalla se muestra igual.
             }
         }
+        // Si cuadra con una sección T, se agrega como producto de esa sección (sin campos aquí).
+        final boolean asProduct = !tSections.isEmpty();
         verified.setText(verifiedText);
         verified.setTextColor(Neu.OK);
         content.addView(verified);
@@ -1641,20 +1580,26 @@ public final class MainActivity extends Activity {
         content.addView(image, matchWrap());
 
         // T1/T1.2/T2: el nombre del archivo ya viene con el del producto (se puede cambiar).
-        EditText name = textField(origin == Origin.HOME || productName == null ? "" : productName);
-        name.setHint(origin == Origin.HOME ? "NOMBRE DEL PRODUCTO" : "NOMBRE DEL ARCHIVO");
-        content.addView(name);
-        final EditText[] catalogFields = origin == Origin.HOME
+        final EditText name;
+        if (asProduct) {
+            name = null;
+        } else {
+            name = textField(origin == Origin.HOME || productName == null ? "" : productName);
+            name.setHint(origin == Origin.HOME ? "NOMBRE DEL PRODUCTO" : "NOMBRE DEL ARCHIVO");
+            content.addView(name);
+        }
+        final EditText[] catalogFields = origin == Origin.HOME && !asProduct
                 ? addWeightPriceFields(content, "", "")
                 : null;
         final EditText catalogWeight = catalogFields == null ? null : catalogFields[0];
         final EditText catalogPrice = catalogFields == null ? null : catalogFields[1];
 
-        Button save = primaryButton("Guardar en galería");
+        Button save = origin == Origin.HOME ? secondaryButton("Guardar en galería") : primaryButton("Guardar en galería");
         Button view = secondaryButton("Ver en galería");
         view.setEnabled(false);
         save.setOnClickListener(v -> {
-            String requested = sanitizeFilename(name.getText().toString());
+            // Sin campo de nombre (código de una sección T): la imagen se llama como el código.
+            String requested = sanitizeFilename(name == null ? displayCode : name.getText().toString());
             if (requested.isEmpty()) {
                 showAlert("Falta el nombre", "Escribe el nombre de la imagen.");
                 return;
@@ -1667,50 +1612,128 @@ public final class MainActivity extends Activity {
                 toast("Imagen guardada en Pictures/Cornucopia.");
             });
         });
-        content.addView(save);
         view.setOnClickListener(v -> openLastImage());
-        content.addView(view);
 
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> showPrintDialog(productName == null ? "" : productName,
                 payload, displayCode, kind, origin == Origin.T12, origin == Origin.T3 || origin == Origin.T13,
                 origin == Origin.T1,
                 upper(displayCode), null, null));
-        content.addView(direct);
-
-        if (editAction != null) {
-            Button cancel = secondaryButton("Cancelar");
-            cancel.setOnClickListener(v -> editAction.run());
-            content.addView(cancel);
-        }
 
         if (origin == Origin.HOME) {
-            Button addToCatalog = primaryButton("Agregar al catálogo");
-            addToCatalog.setOnClickListener(v -> {
-                String enteredName = requireName(name.getText().toString());
-                if (enteredName == null) return;
-                String enteredWeight = catalogWeight.getText().toString().trim();
-                String enteredPrice = catalogPrice.getText().toString().trim();
-                CatalogStore.ScannedItem item = new CatalogStore.ScannedItem(
-                        catalog.newId("scan"), enteredName, payload, kind.name(), enteredWeight, enteredPrice);
-                catalog.saveScanned(item);
-                addToCatalog.setEnabled(false);
-                addToCatalog.setText("AGREGADO AL CATÁLOGO");
-                toast("PRODUCTO AGREGADO AL CATÁLOGO.");
-            });
-            content.addView(addToCatalog);
+            // Código escaneado: AGREGAR A … / AGREGAR AL CATÁLOGO, DETALLES, IMPRIMIR,
+            // GUARDAR EN GALERÍA y VER EN GALERÍA.
+            if (asProduct) {
+                for (String section : tSections) {
+                    Button add = primaryButton("Agregar a " + section);
+                    add.setOnClickListener(v -> addScannedToSection(section, payload));
+                    content.addView(add);
+                }
+            } else {
+                Button addToCatalog = primaryButton("Agregar al catálogo");
+                addToCatalog.setOnClickListener(v -> {
+                    String enteredName = requireName(name.getText().toString());
+                    if (enteredName == null) return;
+                    String enteredWeight = catalogWeight.getText().toString().trim();
+                    String enteredPrice = catalogPrice.getText().toString().trim();
+                    CatalogStore.ScannedItem item = new CatalogStore.ScannedItem(
+                            catalog.newId("scan"), enteredName, payload, kind.name(), enteredWeight, enteredPrice);
+                    catalog.saveScanned(item);
+                    addToCatalog.setEnabled(false);
+                    addToCatalog.setText("AGREGADO AL CATÁLOGO");
+                    toast("PRODUCTO AGREGADO AL CATÁLOGO.");
+                });
+                content.addView(addToCatalog);
+            }
 
             // Qué contiene y si cuadra con T1, T1.2, T2 o T3 (y su armado, si se midió).
             Button details = accentButton("Detalles");
             details.setOnClickListener(v -> showCodeDetails(kind, payload,
                     payload.equals(scannedSymbolsPayload) ? scannedSymbols : null));
             content.addView(details);
+            content.addView(direct);
+            content.addView(save);
+            content.addView(view);
+        } else {
+            content.addView(save);
+            content.addView(view);
+            content.addView(direct);
+            if (editAction != null) {
+                Button cancel = secondaryButton("Cancelar");
+                cancel.setOnClickListener(v -> editAction.run());
+                content.addView(cancel);
+            }
         }
-
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
+    }
+
+    /** Secciones (T1, T1.2, T1.3, T3) cuya estructura y fórmula cumple un CODE 128 escaneado. */
+    private List<String> productSectionsFor(BarcodeKind kind, String payload) {
+        List<String> out = new ArrayList<>();
+        if (kind != BarcodeKind.CODE128) return out;
+        for (String section : CodeDetails.formulas(kind, payload)) {
+            if (!"T2".equals(section)) out.add(section);
+        }
+        return out;
+    }
+
+    /**
+     * AGREGAR A T1 / T1.2 / T1.3 / T3: crea el producto repartiendo las cifras del código en
+     * sus campos y abre su pantalla para ponerle nombre. T3: el importe queda como precio y
+     * el peso en 1 (precio × peso = importe). T1.2: el sufijo no viene en las barras.
+     */
+    private void addScannedToSection(String section, String payload) {
+        try {
+            switch (section) {
+                case "T1": {
+                    CatalogStore.T1Item item = new CatalogStore.T1Item(catalog.newId("t1"), payload.substring(0, 7),
+                            payload.substring(0, 7), payload.substring(7, 13), payload.substring(13, 18));
+                    catalog.saveT1(item);
+                    ProductHistory.setGenerated(this, "T1", item.id, jsonOf("name", item.name, "code", item.code,
+                            "price", item.price, "weight", item.weight));
+                    toast("Agregado a T1. Escribe su nombre.");
+                    showT1Editor(item);
+                    return;
+                }
+                case "T1.3": {
+                    CatalogStore.T1Item item = new CatalogStore.T1Item(catalog.newId("t13"), payload.substring(0, 7),
+                            payload.substring(0, 7), payload.substring(7, 13), payload.substring(13, 18));
+                    catalog.saveT13(item);
+                    ProductHistory.setGenerated(this, "T1.3", item.id, jsonOf("name", item.name, "code", item.code,
+                            "price", item.price, "weight", item.weight));
+                    toast("Agregado a T1.3. Escribe su nombre.");
+                    showT13Editor(item);
+                    return;
+                }
+                case "T1.2": {
+                    CatalogStore.T12Item item = new CatalogStore.T12Item(catalog.newId("t12"), payload.substring(0, 7),
+                            payload.substring(0, 7), payload.substring(7, 12), payload.substring(12, 13),
+                            payload.substring(13, 18), "");
+                    catalog.saveT12(item);
+                    ProductHistory.setGenerated(this, "T1.2", item.id, jsonOf("name", item.name, "first", item.first,
+                            "second", item.second, "third", item.third, "measure", item.measure, "suffix", ""));
+                    toast("Agregado a T1.2. Escribe su nombre y el sufijo.");
+                    showT12Editor(item);
+                    return;
+                }
+                case "T3": {
+                    int cents = Integer.parseInt(payload.substring(8, 14));
+                    String price = String.format(java.util.Locale.US, "%d.%02d", cents / 100, cents % 100);
+                    CatalogStore.T3Item item = new CatalogStore.T3Item(catalog.newId("t3"), payload.substring(0, 8),
+                            payload.substring(0, 8), price, "1");
+                    catalog.saveT3(item);
+                    ProductHistory.setGenerated(this, "T3", item.id, jsonOf("name", item.name, "code", item.code,
+                            "price", price, "weight", "1"));
+                    toast("Agregado a T3 (precio = importe, peso 1). Escribe su nombre.");
+                    showT3Editor(item);
+                    return;
+                }
+                default:
+                    toast("Sección no reconocida.");
+            }
+        } catch (RuntimeException error) {
+            showAlert("No se pudo agregar", message(error));
+        }
     }
 
     /** Tarjeta compacta: una línea con impresora · batería · rollo · etiqueta. */
@@ -1889,12 +1912,9 @@ public final class MainActivity extends Activity {
                                 () -> catalog.moveScannedToTrash(item.id),
                                 this::showScannedCatalog),
                         false);
-                content.addView(product);
+                content.addView(withThumbnail(item, product));
             }
         }
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
     }
 
@@ -1928,12 +1948,12 @@ public final class MainActivity extends Activity {
             String sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
             Button result = accentButton(catalogLabel(item) + "   (" + sign + formatNumber(Math.abs(diff)) + ")" + priceSuffix(item));
             result.setOnClickListener(v -> showScannedProduct(item));
-            results.addView(result);
+            results.addView(withThumbnail(item, result));
         }
         for (CatalogStore.ScannedItem item : byName) {
             Button result = accentButton(catalogLabel(item) + priceSuffix(item));
             result.setOnClickListener(v -> showScannedProduct(item));
-            results.addView(result);
+            results.addView(withThumbnail(item, result));
         }
     }
 
@@ -1968,9 +1988,6 @@ public final class MainActivity extends Activity {
             }
         });
 
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
         refreshGlobalResults(results, globalQuery);
 
@@ -2109,6 +2126,7 @@ public final class MainActivity extends Activity {
     private void showTrash() {
         currentBackAction = this::showHome;
         LinearLayout content = screen("Papelera");
+        navTab = NavBar.Tab.TRASH;
         List<CatalogStore.TrashItem> items = catalog.getTrash();
         if (items.isEmpty()) {
             content.addView(body("LA PAPELERA ESTÁ VACÍA."));
@@ -2124,9 +2142,6 @@ public final class MainActivity extends Activity {
                 content.addView(product);
             }
         }
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
         setScreen(content);
     }
 
@@ -2198,39 +2213,44 @@ public final class MainActivity extends Activity {
         EditText weight = weightPrice[0];
         EditText price = weightPrice[1];
 
-        // Guarda nombre, peso y precio solo en Cornucopia (sin crear imagen en la galería).
-        Button update = accentButton("Actualizar");
+        // DESHACER y guardar al salir, como en los productos de T1, T1.2, T1.3, T2 y T3.
+        // Valores anteriores = los del último ACTUALIZAR; originales = los del último respaldo.
+        final ProductForm form = new ProductForm("CATÁLOGO", item.id, null,
+                values -> catalog.saveScanned(new CatalogStore.ScannedItem(item.id, values.optString("name"),
+                        item.payload, item.kind, values.optString("weight"), values.optString("price"))))
+                .field("name", productName).field("weight", weight).field("price", price).start();
+
+        // 1. Actualizar: guarda nombre, peso y precio solo en Cornucopia (sin crear imagen en la galería).
+        Button update = primaryButton("Actualizar");
         update.setOnClickListener(v -> {
             String newName = requireName(productName.getText().toString());
             if (newName == null) return;
             String newWeight = weight.getText().toString().trim();
             String newPrice = price.getText().toString().trim();
-            if (newName.equals(item.name) && newWeight.equals(item.weight) && newPrice.equals(item.price)) {
+            CatalogStore.ScannedItem current = catalog.findScanned(item.id);
+            CatalogStore.ScannedItem base = current != null ? current : item;
+            JSONObject values = jsonOf("name", newName, "weight", newWeight, "price", newPrice);
+            if (newName.equals(base.name) && newWeight.equals(base.weight) && newPrice.equals(base.price)) {
+                form.generated(values);
                 toast("No hay cambios.");
                 return;
             }
             CatalogStore.ScannedItem updated = new CatalogStore.ScannedItem(
                     item.id, newName, item.payload, item.kind, newWeight, newPrice);
             catalog.saveScanned(updated);
+            form.generated(values);
+            editorAutoSave = null;
             toast("Producto actualizado.");
             showScannedProduct(updated);
         });
         content.addView(update);
 
-        // 1. Guardar en galería: NOMBRE-PESO.png (sin peso: NOMBRE.png).
-        Button saveToGallery = secondaryButton("Guardar en galería");
-        saveToGallery.setOnClickListener(v -> {
-            String weightValue = keepWeight(item, weight, price);
-            saveToGallery.setEnabled(false);
-            runAsync(() -> saveToGallery(bitmap, galleryName(item.name, weightValue)), uri -> {
-                lastSavedImage = uri;
-                saveToGallery.setText("GUARDADO EN GALERÍA");
-                toast("Imagen guardada en Pictures/Cornucopia.");
-            });
-        });
-        content.addView(saveToGallery);
+        // 2. Detalles: qué contiene y si cuadra con T1, T1.2, T1.3, T2 o T3.
+        Button details = accentButton("Detalles");
+        details.setOnClickListener(v -> showCodeDetails(kind, item.payload, null));
+        content.addView(details);
 
-        // 2. Imprimir: impresión directa, sin guardar ni nombrar.
+        // 3. Imprimir: impresión directa, sin guardar ni nombrar.
         Button direct = primaryButton("Imprimir");
         direct.setOnClickListener(v -> {
             String weightValue = keepWeight(item, weight, price);
@@ -2242,16 +2262,103 @@ public final class MainActivity extends Activity {
         });
         content.addView(direct);
 
-        // 3. Foto del producto: tomarla, elegirla de la galería o quitarla.
+        // 4. Guardar en galería: NOMBRE-PESO.png (sin peso: NOMBRE.png).
+        final Uri[] savedHere = {null};
+        Button saveToGallery = secondaryButton("Guardar en galería");
+        saveToGallery.setOnClickListener(v -> {
+            String weightValue = keepWeight(item, weight, price);
+            saveToGallery.setEnabled(false);
+            runAsync(() -> saveToGallery(bitmap, galleryName(item.name, weightValue)), uri -> {
+                lastSavedImage = uri;
+                savedHere[0] = uri;
+                saveToGallery.setText("GUARDADO EN GALERÍA");
+                toast("Imagen guardada en Pictures/Cornucopia.");
+            });
+        });
+        content.addView(saveToGallery);
+
+        // 5. Ver en galería: la imagen guardada de este producto.
+        Button viewGallery = secondaryButton("Ver en galería");
+        viewGallery.setOnClickListener(v -> {
+            if (savedHere[0] != null) {
+                lastSavedImage = savedHere[0];
+                openLastImage();
+                return;
+            }
+            String fileName = galleryName(item.name, weight.getText().toString().trim()) + ".png";
+            runAsync(() -> findGalleryImage(fileName), uri -> {
+                if (uri == null) {
+                    toast("Todavía no hay imagen en la galería: usa Guardar en galería.");
+                    return;
+                }
+                lastSavedImage = uri;
+                openLastImage();
+            });
+        });
+        content.addView(viewGallery);
+
+        // 6. Foto del producto: tomarla, elegirla de la galería o quitarla.
         Button photo = secondaryButton("Foto del producto");
         photo.setOnClickListener(v -> chooseProductPhoto(item));
         content.addView(photo);
 
-        // 4. Inicio.
-        Button home = secondaryButton("Inicio");
-        home.setOnClickListener(v -> showHome());
-        content.addView(home);
+        // 7. Deshacer: valores anteriores o valores originales.
+        Button undo = secondaryButton("Deshacer");
+        undo.setOnClickListener(v -> showUndo(form));
+        content.addView(undo);
         setScreen(content);
+        editorAutoSave = form::saveIfChanged;
+    }
+
+    /** La imagen NOMBRE-PESO.png que Cornucopia guardó en Pictures/Cornucopia, o null. */
+    private Uri findGalleryImage(String fileName) {
+        String[] projection = {MediaStore.Images.Media._ID};
+        String where = MediaStore.Images.Media.DISPLAY_NAME + "=? AND " + MediaStore.Images.Media.RELATIVE_PATH + "=?";
+        try (android.database.Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection, where, new String[]{fileName, "Pictures/Cornucopia/"},
+                MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+            if (c != null && c.moveToFirst()) {
+                return android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0));
+            }
+        } catch (RuntimeException ignored) {
+            // Sin acceso a la galería: se trata como si no hubiera imagen.
+        }
+        return null;
+    }
+
+    /** Fila del Catálogo: vista previa de la foto a la izquierda y el botón del producto. */
+    private View withThumbnail(CatalogStore.ScannedItem item, Button button) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView thumb = new ImageView(this);
+        thumb.setImageDrawable(ProductPhotos.placeholder(this));
+        thumb.setScaleType(ImageView.ScaleType.FIT_XY);
+        thumb.setContentDescription("FOTO DE " + upper(item.name));
+        final float radius = dp(10);
+        thumb.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        thumb.setClipToOutline(true);
+        thumb.setOnClickListener(v -> showScannedProduct(item));
+        LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(dp(50), dp(60));
+        thumbParams.setMargins(0, 0, dp(4), 0);
+        row.addView(thumb, thumbParams);
+        row.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (ProductPhotos.has(this, item.id)) {
+            final int size = dp(120);
+            background.execute(() -> {
+                Bitmap small = ProductPhotos.thumbnail(this, item.id, size);
+                if (small != null) main.post(() -> {
+                    thumb.setImageBitmap(small);
+                    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                });
+            });
+        }
+        return row;
     }
 
     /** Recuadro de ≈3.3 × 4 cm con la foto del producto, centrado. Tocarlo abre las opciones. */
@@ -2728,19 +2835,6 @@ public final class MainActivity extends Activity {
         return null;
     }
 
-    private void confirmRestore() {
-        new AlertDialog.Builder(this)
-                .setTitle("RESTAURAR CATÁLOGO")
-                .setMessage("SE REEMPLAZARÁN LOS CAMBIOS LOCALES POR LOS PRODUCTOS ORIGINALES. ¿CONTINUAR?")
-                .setNegativeButton("CANCELAR", null)
-                .setPositiveButton("RESTAURAR", (dialog, which) -> {
-                    catalog.resetDefaults();
-                    toast("Catálogo original restaurado.");
-                    showHome();
-                })
-                .show();
-    }
-
     private Uri saveToGallery(Bitmap bitmap, String requestedName) throws Exception {
         String fileName = requestedName.toLowerCase().endsWith(".png") ? requestedName : requestedName + ".png";
         ContentValues values = new ContentValues();
@@ -2813,7 +2907,42 @@ public final class MainActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Neu.BG);
         scroll.addView(content, matchWrap());
-        setContentView(scroll);
+        NavBar.Tab active = navTab;
+        navTab = NavBar.Tab.NONE;
+        setContentView(NavBar.wrap(this, scroll, active, this::onNavSelected));
+    }
+
+    // ------------------------------------------------------------ banda inferior
+
+    /** Extra para abrir una sección de la banda desde CALIBRACIÓN. */
+    static final String EXTRA_NAV = "mx.jorge.cornucopia.NAV";
+    /** Botón de la banda que se marca en la siguiente pantalla. */
+    private NavBar.Tab navTab = NavBar.Tab.NONE;
+
+    private void onNavSelected(NavBar.Tab tab) {
+        switch (tab) {
+            case HOME: showHome(); break;
+            case BACKUP: showBackup(); break;
+            case SCAN: showScanOptions(); break;
+            case CALIBRATION: startActivity(new Intent(this, CalibracionActivity.class)); break;
+            case TRASH: showTrash(); break;
+            default: break;
+        }
+    }
+
+    private void showScanOptions() {
+        new AlertDialog.Builder(this)
+                .setTitle("ESCANEAR CÓDIGO")
+                .setItems(new String[]{
+                        "CON LA CÁMARA",
+                        "DESDE UNA IMAGEN DE LA GALERÍA",
+                        "VERIFICAR CALIDAD DE UNA ETIQUETA"}, (d, which) -> {
+                    if (which == 0) scanBarcode();
+                    else if (which == 1) pickImage(REQUEST_IMAGE_ADD);
+                    else chooseVerifySource();
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
     }
 
     private TextView body(String text) {
