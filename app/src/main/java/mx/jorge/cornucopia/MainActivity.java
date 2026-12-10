@@ -227,12 +227,12 @@ public final class MainActivity extends Activity {
     /** Botón rectangular de metal liso: fondo de metal y el dibujo encima sin deformarse. */
     private View metalButton(int metalRes, int imageRes, String label, View.OnClickListener action) {
         android.widget.ImageButton button = new android.widget.ImageButton(this);
-        button.setBackgroundResource(metalRes);
+        final float radius = dp(15);
+        button.setBackground(roundedMetal(metalRes, radius));
         button.setImageResource(imageRes);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setPadding(0, 0, 0, 0);
         button.setContentDescription(label);
-        final float radius = dp(15);
         // Esquinas redondeadas, sombra con la forma del botón y destello al tocarlo.
         button.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -249,6 +249,52 @@ public final class MainActivity extends Activity {
                 android.content.res.ColorStateList.valueOf(0x40000000), null, mask));
         button.setOnClickListener(action);
         return button;
+    }
+
+    private final android.util.SparseArray<android.graphics.Bitmap> metalBitmaps = new android.util.SparseArray<>();
+
+    /** Fondo de metal estirado al tamaño del botón, con las esquinas redondeadas dibujadas (no solo recortadas). */
+    private android.graphics.drawable.Drawable roundedMetal(int res, final float radius) {
+        android.graphics.Bitmap cached = metalBitmaps.get(res);
+        if (cached == null) {
+            cached = android.graphics.BitmapFactory.decodeResource(getResources(), res);
+            metalBitmaps.put(res, cached);
+        }
+        final android.graphics.Bitmap bmp = cached;
+        final android.graphics.BitmapShader shader = new android.graphics.BitmapShader(bmp,
+                android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+        final android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        paint.setShader(shader);
+        return new android.graphics.drawable.Drawable() {
+            private final android.graphics.Matrix matrix = new android.graphics.Matrix();
+            private final android.graphics.RectF rect = new android.graphics.RectF();
+
+            @Override
+            public void draw(android.graphics.Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                if (b.isEmpty()) return;
+                matrix.setScale(b.width() / (float) bmp.getWidth(), b.height() / (float) bmp.getHeight());
+                matrix.postTranslate(b.left, b.top);
+                shader.setLocalMatrix(matrix);
+                rect.set(b);
+                canvas.drawRoundRect(rect, radius, radius, paint);
+            }
+
+            @Override
+            public void getOutline(android.graphics.Outline outline) {
+                outline.setRoundRect(getBounds(), radius);
+            }
+
+            @Override
+            public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+
+            @Override
+            public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+
+            @Override
+            public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
     }
 
     /** Dos botones por fila, alineados con las orillas visibles de los demás botones. */
