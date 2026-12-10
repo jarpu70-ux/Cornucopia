@@ -361,13 +361,6 @@ object CatalogBackup {
     }
 
     /**
-     * Importa. [replace] = true deja el catálogo igual al respaldo; false agrega solo lo
-     * que falte (no duplica ids ni, en el catálogo, códigos ya existentes).
-     * Antes de cambiar nada guarda un respaldo automático de lo que había.
-     * Devuelve cuántos productos se agregaron o reemplazaron.
-     */
-    @JvmStatic
-    /**
      * Producto del respaldo con el mismo nombre que uno tuyo en la misma sección, pero con otros
      * valores. COMBINAR ya no lo agrega como copia: se pregunta si se sustituye.
      */
@@ -417,6 +410,12 @@ object CatalogBackup {
 
     private fun nameKey(item: JSONObject): String = Search.normalize(item.optString("name"))
 
+    /**
+     * Importa. [replace] = true deja el catálogo igual al respaldo; false agrega solo lo
+     * que falte (no duplica ids ni, en el catálogo, códigos ya existentes) y devuelve los
+     * productos con el mismo nombre y otros valores para preguntar si se sustituyen.
+     * Antes de cambiar nada guarda una copia de seguridad de lo que había.
+     */
     @JvmStatic
     fun importWithConflicts(context: Context, parsed: Parsed, replace: Boolean): ImportResult {
         val conflicts = ArrayList<Conflict>()
