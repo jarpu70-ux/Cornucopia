@@ -98,6 +98,19 @@ class CalibracionActivity : Activity() {
     // ------------------------------------------------------------------ interfaz
 
     /** Botón de la banda: abre esa sección en la pantalla principal. */
+    /** Lector Steren: el código leído se muestra en la pantalla principal (ventana emergente). */
+    private val scannerInput = ScannerInput { code ->
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_SCAN, code)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        scannerInput.handle(event) || super.dispatchKeyEvent(event)
+
     private fun goTo(tab: NavBar.Tab) {
         if (tab == NavBar.Tab.CALIBRATION || tab == NavBar.Tab.NONE) return
         startActivity(

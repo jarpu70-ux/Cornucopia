@@ -130,17 +130,8 @@ object CodeDetails {
      * producto; el Catálogo por el contenido completo). Lista vacía si no coincide.
      */
     @JvmStatic
-    fun locate(kind: BarcodeKind, payload: String, catalog: CatalogStore): List<String> {
-        val matches = formulas(kind, payload)
-        val found = ArrayList<String>()
-        if ("T1" in matches) catalog.t1.filter { it.code == payload.substring(0, 7) }.forEach { found.add("T1 · ${it.name}") }
-        if ("T1.3" in matches) catalog.t13.filter { it.code == payload.substring(0, 7) }.forEach { found.add("T1.3 · ${it.name}") }
-        if ("T1.2" in matches) catalog.t12.filter { it.first == payload.substring(0, 7) }.forEach { found.add("T1.2 · ${it.name}") }
-        if ("T2" in matches) catalog.t2.filter { it.productCode == payload.substring(0, 7) }.forEach { found.add("T2 · ${it.name}") }
-        if ("T3" in matches) catalog.t3.filter { it.code == payload.substring(0, 8) }.forEach { found.add("T3 · ${it.name}") }
-        catalog.scanned.filter { it.payload == payload }.forEach { found.add("CATÁLOGO · ${it.name}") }
-        return found
-    }
+    fun locate(kind: BarcodeKind, payload: String, catalog: CatalogStore): List<String> =
+        ScanCode.matches(kind, payload, catalog).map { it.label }
 
     /**
      * Texto para la línea verde de un código escaneado: con qué producto coincide y dónde está.

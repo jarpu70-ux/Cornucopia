@@ -62,6 +62,16 @@ public final class MainActivity extends Activity {
     private GmsBarcodeScanner scanner;
     private Uri lastSavedImage;
     private Runnable currentBackAction;
+    /** Lector Steren (teclado USB): junta sus teclas y entrega el código leído. */
+    final ScannerInput scannerInput = new ScannerInput(text -> {
+        onScannerRead(text);
+        return kotlin.Unit.INSTANCE;
+    });
+    /** Pantalla que recibe las lecturas del lector (INGRESAR PRODUCTO); null = ventana emergente. */
+    private Consumer<ScanCode.Read> scanTarget;
+    private AlertDialog scanPopup;
+    /** Código leído en CALIBRACIÓN que se muestra aquí. */
+    static final String EXTRA_SCAN = "mx.jorge.cornucopia.SCAN";
     private DirectPrinter directPrinter;
     private Runnable pendingAfterPermission;
     private static final int REQUEST_BLUETOOTH = 41;
@@ -72,6 +82,7 @@ public final class MainActivity extends Activity {
         if (savedInstanceState != null) {
             pendingPhoto = savedInstanceState.getParcelable("pendingPhoto");
             photoProductId = savedInstanceState.getString("photoProductId");
+            restoreIntake(savedInstanceState);
         }
         catalog = new CatalogStore(this);
         // Respaldos automáticos a las 4:00 PM y 00:00 (y ponerse al día si se pasó alguno).
@@ -106,6 +117,12 @@ public final class MainActivity extends Activity {
     /** Botón REPETIR ÚLTIMA del widget, o un botón de la banda tocado en CALIBRACIÓN. */
     private void handleLaunchIntent(Intent intent) {
         if (intent == null) return;
+        String scan = intent.getStringExtra(EXTRA_SCAN);
+        if (scan != null) {
+            intent.removeExtra(EXTRA_SCAN);
+            onScannerRead(scan);
+            return;
+        }
         String nav = intent.getStringExtra(EXTRA_NAV);
         if (nav != null) {
             intent.removeExtra(EXTRA_NAV);
@@ -138,6 +155,13 @@ public final class MainActivity extends Activity {
         background.shutdownNow();
         directPrinter.release();
         super.onDestroy();
+    }
+
+    /** Las teclas del lector Steren no llegan a la pantalla: se juntan y se entrega el código. */
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (scannerInput.handle(event)) return true;
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -320,7 +344,7 @@ public final class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), dp(4));
-        AlertDialog folder = new AlertDialog.Builder(this)
+        AlertDialog folder = dialogBuilder()
                 .setTitle("T1")
                 .setView(box)
                 .setNegativeButton("CERRAR", null)
@@ -395,7 +419,7 @@ public final class MainActivity extends Activity {
                 }
             }
             Button clear = secondaryButton("Borrar historial");
-            clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+            clear.setOnClickListener(v -> dialogBuilder()
                     .setTitle("BORRAR HISTORIAL")
                     .setMessage("SE BORRA LA LISTA DE IMPRESIONES. LOS PRODUCTOS NO SE TOCAN.")
                     .setPositiveButton("BORRAR", (d, w) -> {
@@ -439,7 +463,7 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseVerifySource() {
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("VERIFICAR CALIDAD")
                 .setMessage("Toma una foto cercana, derecha y bien enfocada de la etiqueta. "
                         + "Si la pones sobre un fondo oscuro, también se mide su tamaño.")
@@ -565,7 +589,7 @@ public final class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = dialogBuilder()
                 .setTitle("DETALLES")
                 .setView(scroll)
                 .setNegativeButton("CERRAR", null);
@@ -715,13 +739,13 @@ public final class MainActivity extends Activity {
                 showAlert("No se pudo leer el respaldo", message(error));
                 return;
             }
-            new AlertDialog.Builder(this)
+            dialogBuilder()
                     .setTitle("IMPORTAR RESPALDO")
                     .setMessage(upper(parsed.summary()) + "\n\nCOMBINAR agrega solo lo que te falte. "
                             + "REEMPLAZAR deja el catálogo igual al respaldo. "
                             + "Antes de cambiar nada se guarda una copia de lo actual en Descargas/Cornucopia.")
                     .setPositiveButton("COMBINAR", (d, w) -> finishImport(parsed, false))
-                    .setNeutralButton("REEMPLAZAR", (d, w) -> new AlertDialog.Builder(this)
+                    .setNeutralButton("REEMPLAZAR", (d, w) -> dialogBuilder()
                             .setTitle("¿REEMPLAZAR TODO?")
                             .setMessage("El catálogo actual quedará igual al respaldo.")
                             .setPositiveButton("REEMPLAZAR", (d2, w2) -> finishImport(parsed, true))
@@ -755,7 +779,7 @@ public final class MainActivity extends Activity {
         String intro = conflicts.size() == 1
                 ? "1 PRODUCTO DEL RESPALDO YA EXISTE CON EL MISMO NOMBRE PERO OTROS VALORES:"
                 : conflicts.size() + " PRODUCTOS DEL RESPALDO YA EXISTEN CON EL MISMO NOMBRE PERO OTROS VALORES:";
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("¿SUSTITUIR?")
                 .setMessage(intro + "\n\n" + list
                         + "\nSÍ: TOMAN LOS VALORES DEL RESPALDO.\nNO: SE QUEDAN COMO LOS TIENES.\nREVISAR: UNO POR UNO.")
@@ -776,7 +800,7 @@ public final class MainActivity extends Activity {
             return;
         }
         CatalogBackup.Conflict c = conflicts.get(index);
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("¿SUSTITUIR? (" + (index + 1) + " DE " + conflicts.size() + ")")
                 .setMessage(c.getLabel() + "\n\nTUYO:\n" + c.getMineText() + "\n\nDEL RESPALDO:\n" + c.getIncomingText())
                 .setCancelable(false)
@@ -805,6 +829,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(outState);
         if (pendingPhoto != null) outState.putParcelable("pendingPhoto", pendingPhoto);
         if (photoProductId != null) outState.putString("photoProductId", photoProductId);
+        writeIntakeState(outState);
     }
 
     @Override
@@ -928,7 +953,7 @@ public final class MainActivity extends Activity {
                 "VALORES ANTERIORES\n" + form.describe(prev),
                 "VALORES ORIGINALES (" + origSource + ")\n" + form.describe(orig),
         };
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("DESHACER")
                 .setItems(items, (d, which) -> {
                     form.write(which == 0 ? prev : orig);
@@ -995,6 +1020,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showT13Editor(CatalogStore.T1Item product) {
+        showT13Editor(product, null);
+    }
+
+    /** draft: cifras de un código leído ya repartidas en los campos (producto nuevo, sin guardar). */
+    private void showT13Editor(CatalogStore.T1Item product, CatalogStore.T1Item draft) {
         currentBackAction = () -> { flushEditor(); showT13Products(catalog.getT13()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1.3 · Código nuevo" : "T1.3 · " + product.name);
@@ -1002,9 +1032,9 @@ public final class MainActivity extends Activity {
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText code = numericField("Código · 7 dígitos", isNew ? "" : product.code);
-        EditText price = numericField("Precio · 6 dígitos", isNew ? "" : product.price);
-        EditText weight = numericField("Peso kg · 5 dígitos", isNew ? "" : product.weight);
+        EditText code = numericField("Código · 7 dígitos", isNew ? (draft == null ? "" : draft.code) : product.code);
+        EditText price = numericField("Precio · 6 dígitos", isNew ? (draft == null ? "" : draft.price) : product.price);
+        EditText weight = numericField("Peso kg · 5 dígitos", isNew ? (draft == null ? "" : draft.weight) : product.weight);
         content.addView(name);
         content.addView(code);
         content.addView(price);
@@ -1110,6 +1140,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showT3Editor(CatalogStore.T3Item product) {
+        showT3Editor(product, null);
+    }
+
+    /** draft: cifras de un código leído ya repartidas en los campos (producto nuevo, sin guardar). */
+    private void showT3Editor(CatalogStore.T3Item product, CatalogStore.T3Item draft) {
         currentBackAction = () -> { flushEditor(); showT3Products(catalog.getT3()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T3 · Código nuevo" : "T3 · " + product.name);
@@ -1117,9 +1152,9 @@ public final class MainActivity extends Activity {
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText code = numericField("Código · 8 dígitos", isNew ? "" : product.code);
-        EditText price = decimalField("Precio", isNew ? "" : product.price);
-        EditText weight = decimalField("Peso", isNew ? "" : product.weight);
+        EditText code = numericField("Código · 8 dígitos", isNew ? (draft == null ? "" : draft.code) : product.code);
+        EditText price = decimalField("Precio", isNew ? (draft == null ? "" : draft.price) : product.price);
+        EditText weight = decimalField("Peso", isNew ? (draft == null ? "" : draft.weight) : product.weight);
         content.addView(name);
         content.addView(code);
         content.addView(price);
@@ -1206,6 +1241,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showT1Editor(CatalogStore.T1Item product) {
+        showT1Editor(product, null);
+    }
+
+    /** draft: cifras de un código leído ya repartidas en los campos (producto nuevo, sin guardar). */
+    private void showT1Editor(CatalogStore.T1Item product, CatalogStore.T1Item draft) {
         currentBackAction = () -> { flushEditor(); showT1Products(catalog.getT1()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1 · Código nuevo" : "T1 · " + product.name);
@@ -1213,9 +1253,9 @@ public final class MainActivity extends Activity {
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText code = numericField("Código · 7 dígitos", isNew ? "" : product.code);
-        EditText price = numericField("Precio · 6 dígitos", isNew ? "" : product.price);
-        EditText weight = numericField("Peso kg · 5 dígitos", isNew ? "" : product.weight);
+        EditText code = numericField("Código · 7 dígitos", isNew ? (draft == null ? "" : draft.code) : product.code);
+        EditText price = numericField("Precio · 6 dígitos", isNew ? (draft == null ? "" : draft.price) : product.price);
+        EditText weight = numericField("Peso kg · 5 dígitos", isNew ? (draft == null ? "" : draft.weight) : product.weight);
         content.addView(name);
         content.addView(code);
         content.addView(price);
@@ -1315,6 +1355,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showT12Editor(CatalogStore.T12Item product) {
+        showT12Editor(product, null);
+    }
+
+    /** draft: cifras de un código leído ya repartidas en los campos (producto nuevo, sin guardar). */
+    private void showT12Editor(CatalogStore.T12Item product, CatalogStore.T12Item draft) {
         currentBackAction = () -> { flushEditor(); showT12Products(catalog.getT12()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T1.2 · Código nuevo" : "T1.2 · " + product.name);
@@ -1322,14 +1367,14 @@ public final class MainActivity extends Activity {
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText first = numericField("Primer campo · 7 dígitos", isNew ? "" : product.first);
-        EditText second = numericField("Segundo campo · 5 dígitos", isNew ? "" : product.second);
-        EditText third = numericField("Tercer campo · 1 dígito", isNew ? "" : product.third);
-        EditText measure = numericField("Cuarto campo · 5 dígitos", isNew ? "" : product.measure);
+        EditText first = numericField("Primer campo · 7 dígitos", isNew ? (draft == null ? "" : draft.first) : product.first);
+        EditText second = numericField("Segundo campo · 5 dígitos", isNew ? (draft == null ? "" : draft.second) : product.second);
+        EditText third = numericField("Tercer campo · 1 dígito", isNew ? (draft == null ? "" : draft.third) : product.third);
+        EditText measure = numericField("Cuarto campo · 5 dígitos", isNew ? (draft == null ? "" : draft.measure) : product.measure);
         EditText verifier = numericField("Verificador automático", "");
         verifier.setEnabled(false);
         verifier.setTextColor(Neu.TEXT);
-        EditText suffix = caseSensitiveTextField(isNew ? "" : product.suffix);
+        EditText suffix = caseSensitiveTextField(isNew ? (draft == null ? "" : draft.suffix) : product.suffix);
         suffix.setHint("SUFIJO · 1 CARÁCTER");
         content.addView(name);
         content.addView(first);
@@ -1551,6 +1596,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showT2Editor(CatalogStore.T2Item product) {
+        showT2Editor(product, null);
+    }
+
+    /** draft: cifras de un código leído ya repartidas en los campos (producto nuevo, sin guardar). */
+    private void showT2Editor(CatalogStore.T2Item product, CatalogStore.T2Item draft) {
         currentBackAction = () -> { flushEditor(); showT2Products(catalog.getT2()); };
         boolean isNew = product == null;
         LinearLayout content = screen(isNew ? "T2 · Código nuevo" : "T2 · " + product.name);
@@ -1560,9 +1610,9 @@ public final class MainActivity extends Activity {
 
         EditText name = textField(isNew ? "" : product.name);
         name.setHint("NOMBRE DEL PRODUCTO");
-        EditText first = numericField("Primer campo · código de 7 dígitos", isNew ? "" : product.productCode);
-        EditText second = decimalField("Segundo campo", isNew ? "" : product.quantity);
-        EditText third = decimalField("Tercer campo", isNew ? "" : product.unitPrice);
+        EditText first = numericField("Primer campo · código de 7 dígitos", isNew ? (draft == null ? "" : draft.productCode) : product.productCode);
+        EditText second = decimalField("Segundo campo", isNew ? (draft == null ? "" : draft.quantity) : product.quantity);
+        EditText third = decimalField("Tercer campo", isNew ? (draft == null ? "" : draft.unitPrice) : product.unitPrice);
         content.addView(name);
         content.addView(first);
         content.addView(second);
@@ -1798,9 +1848,9 @@ public final class MainActivity extends Activity {
             content.addView(save);
             content.addView(view);
         } else {
+            content.addView(direct);
             content.addView(save);
             content.addView(view);
-            content.addView(direct);
             if (editAction != null) {
                 Button cancel = secondaryButton("Cancelar");
                 cancel.setOnClickListener(v -> editAction.run());
@@ -1952,7 +2002,7 @@ public final class MainActivity extends Activity {
             } else {
                 Button fix = secondaryButton("¿Tamaño equivocado?");
                 fix.setTextSize(11f);
-                fix.setOnClickListener(v -> new AlertDialog.Builder(this)
+                fix.setOnClickListener(v -> dialogBuilder()
                         .setTitle("TAMAÑO DE ESTE ROLLO")
                         .setItems(new String[]{"40 MM (12×40)", "50 MM (14×50)"}, (d, which) -> {
                             PrinterStatusStore.teachRoll(this, which == 0 ? 40 : 50);
@@ -2014,8 +2064,9 @@ public final class MainActivity extends Activity {
         LinearLayout content = screen("Catálogo");
         List<CatalogStore.ScannedItem> items = sortedByWeight(catalog.getScanned());
         if (items.isEmpty()) {
-            content.addView(body("Todavía no hay productos. Escanea un código, genera su PNG y usa Agregar al catálogo."));
-        } else {
+            content.addView(body("Todavía no hay productos. Usa + para ingresar el primero con el lector Steren o con la cámara."));
+        }
+        {
             TextView searchLabel = body("Buscar por nombre o por peso (± 20)");
             searchLabel.setTextSize(12f);
             searchLabel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2023,9 +2074,25 @@ public final class MainActivity extends Activity {
             searchLabel.setPadding(0, 0, 0, dp(6));
             content.addView(searchLabel);
 
+            // Buscador y, a su derecha, + para INGRESAR PRODUCTO.
+            LinearLayout searchRow = new LinearLayout(this);
+            searchRow.setOrientation(LinearLayout.HORIZONTAL);
+            searchRow.setGravity(Gravity.CENTER_VERTICAL);
+            searchRow.setClipChildren(false);
             EditText search = textField("");
             search.setHint("NOMBRE O PESO");
-            content.addView(search);
+            LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            searchParams.setMargins(0, 0, dp(6), 0);
+            searchRow.addView(search, searchParams);
+            Button addProduct = primaryButton("+");
+            addProduct.setTextSize(26f);
+            addProduct.setPadding(0, 0, 0, dp(2));
+            addProduct.setContentDescription("INGRESAR PRODUCTO");
+            addProduct.setOnClickListener(v -> showIntake());
+            searchRow.addView(addProduct, new LinearLayout.LayoutParams(dp(70), dp(70)));
+            LinearLayout.LayoutParams rowParams = matchWrap();
+            rowParams.setMargins(0, 0, 0, dp(6));
+            content.addView(searchRow, rowParams);
 
             LinearLayout results = new LinearLayout(this);
             results.setOrientation(LinearLayout.VERTICAL);
@@ -2044,7 +2111,7 @@ public final class MainActivity extends Activity {
             listLabel.setTypeface(Typeface.DEFAULT_BOLD);
             listLabel.setTextColor(Neu.MUTED);
             listLabel.setPadding(0, dp(10), 0, dp(4));
-            content.addView(listLabel);
+            if (!items.isEmpty()) content.addView(listLabel);
 
             for (CatalogStore.ScannedItem item : items) {
                 Button product = primaryButton(catalogLabel(item));
@@ -2226,13 +2293,13 @@ public final class MainActivity extends Activity {
 
     private List<CatalogStore.ScannedItem> sortedByWeight(List<CatalogStore.ScannedItem> items) {
         List<CatalogStore.ScannedItem> sorted = new ArrayList<>(items);
-        // Orden estable: los productos sin peso quedan al final, en su orden original.
+        // Orden estable: los productos sin peso van al principio (con guion), en su orden original.
         Collections.sort(sorted, (x, y) -> {
             Double a = parseWeight(x.weight);
             Double b = parseWeight(y.weight);
             if (a == null && b == null) return 0;
-            if (a == null) return 1;
-            if (b == null) return -1;
+            if (a == null) return -1;
+            if (b == null) return 1;
             return Double.compare(a, b);
         });
         return sorted;
@@ -2244,7 +2311,13 @@ public final class MainActivity extends Activity {
     }
 
     private String catalogLabel(CatalogStore.ScannedItem item) {
-        return item.weight.isEmpty() ? item.name : item.name + " · " + item.weight + " KG";
+        String name = displayName(item.name);
+        return item.weight.trim().isEmpty() ? name + " · -" : name + " · " + item.weight + " KG";
+    }
+
+    /** Productos guardados solo con foto: «SIN NOMBRE» hasta que se les ponga. */
+    private String displayName(String name) {
+        return name == null || name.trim().isEmpty() ? "SIN NOMBRE" : name.trim();
     }
 
     private Double parseWeight(String value) {
@@ -2289,7 +2362,7 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmMoveToTrash(String productName, Runnable deleteAction, Runnable refreshAction) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = dialogBuilder()
                 .setTitle("ELIMINAR PRODUCTO?")
                 .setMessage(upper(productName))
                 .setNegativeButton("NO", null)
@@ -2304,7 +2377,7 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmTrashAction(CatalogStore.TrashItem item) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = dialogBuilder()
                 .setTitle("RESTABLECER")
                 .setMessage(upper(item.name + " · " + item.section))
                 .setPositiveButton("SÍ", (ignored, which) -> {
@@ -2335,7 +2408,7 @@ public final class MainActivity extends Activity {
         }
 
         // El encabezado es el nombre del producto.
-        String title = item.name == null || item.name.trim().isEmpty() ? "Catálogo" : item.name.trim();
+        String title = displayName(item.name);
         LinearLayout content = screen(title);
 
         // Foto del producto (≈3.3 × 4 cm); si no tiene, el recuadro de «falta foto».
@@ -2540,7 +2613,7 @@ public final class MainActivity extends Activity {
 
     private void chooseProductPhoto(CatalogStore.ScannedItem item) {
         boolean hasPhoto = ProductPhotos.has(this, item.id);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = dialogBuilder()
                 .setTitle("FOTO DEL PRODUCTO")
                 .setMessage(hasPhoto
                         ? "Puedes cambiar la foto o quitarla."
@@ -2554,7 +2627,7 @@ public final class MainActivity extends Activity {
                     pickImage(REQUEST_PRODUCT_PHOTO_PICK);
                 });
         if (hasPhoto) {
-            builder.setNegativeButton("QUITAR FOTO", (d, w) -> new AlertDialog.Builder(this)
+            builder.setNegativeButton("QUITAR FOTO", (d, w) -> dialogBuilder()
                     .setTitle("¿QUITAR LA FOTO?")
                     .setMessage("El producto se queda; solo se quita su foto.")
                     .setPositiveButton("QUITAR", (d2, w2) -> {
@@ -2586,7 +2659,8 @@ public final class MainActivity extends Activity {
             return Boolean.TRUE;
         }, ok -> {
             CatalogBackup.markChanged(this);
-            reopenScanned(productId);
+            if (intake != null && productId.equals(intake.id)) showIntakeForm();
+            else reopenScanned(productId);
         });
     }
 
@@ -2683,7 +2757,7 @@ public final class MainActivity extends Activity {
             box.addView(warn);
         }
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = dialogBuilder()
                 .setTitle("IMPRIMIR")
                 .setView(box)
                 .setNegativeButton("CANCELAR", null)
@@ -2759,7 +2833,7 @@ public final class MainActivity extends Activity {
         }
         TextView status = body("Conectando con la impresora NIIMBOT…");
         status.setPadding(dp(22), dp(12), dp(22), dp(4));
-        AlertDialog progress = new AlertDialog.Builder(this)
+        AlertDialog progress = dialogBuilder()
                 .setTitle("IMPRIMIENDO")
                 .setView(status)
                 .setCancelable(false)
@@ -2867,7 +2941,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!isAutomationServiceEnabled()) {
-            new AlertDialog.Builder(this)
+            dialogBuilder()
                     .setTitle("ACTIVA LA AUTOMATIZACIÓN")
                     .setMessage("ANDROID REQUIERE ACTIVAR UNA VEZ EL SERVICIO “CORNUCOPIA · AUTOMATIZACIÓN NIIMBOT”. " +
                             "EN ACCESIBILIDAD, SELECCIÓNALO Y PERMITE SU USO. DESPUÉS VUELVE A CORNUCOPIA Y PULSA NUEVAMENTE IMPRIMIR.")
@@ -2956,7 +3030,7 @@ public final class MainActivity extends Activity {
             showCodeReview(kind.label + " escaneado", value, kind, Origin.HOME, false, null);
             return;
         }
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("CÓDIGO YA REGISTRADO")
                 .setMessage("ESTE CÓDIGO YA EXISTE EN EL CATÁLOGO COMO “" + upper(existing.name) +
                         "”. ¿DESEAS REEMPLAZARLO?")
@@ -3026,6 +3100,464 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------ lector Steren
+
+    /** Ventanas de la app: también reciben las lecturas del lector mientras están abiertas. */
+    private AlertDialog.Builder dialogBuilder() {
+        return new AlertDialog.Builder(this) {
+            @Override
+            public AlertDialog create() {
+                AlertDialog dialog = super.create();
+                dialog.setOnKeyListener((d, keyCode, event) -> scannerInput.handle(event));
+                return dialog;
+            }
+        };
+    }
+
+    /** Llegó una lectura del lector Steren (desde cualquier pantalla). */
+    void onScannerRead(String text) {
+        ScanCode.Read read = ScanCode.classify(text);
+        if (read == null) {
+            toast("Lectura no compatible: " + text);
+            return;
+        }
+        if (scanTarget != null) {
+            scanTarget.accept(read);
+            return;
+        }
+        showScanPopup(read);
+    }
+
+    /**
+     * Ventana emergente de una lectura: el PNG, dónde está el código (con botón para abrir su
+     * ficha) o, si no está en ninguna parte, a qué sección agregarlo.
+     */
+    private void showScanPopup(ScanCode.Read read) {
+        if (scanPopup != null && scanPopup.isShowing()) scanPopup.dismiss();
+        Bitmap bitmap;
+        try {
+            bitmap = renderBarcode(read.payload, read.payload, read.kind, Origin.HOME);
+        } catch (Exception error) {
+            toast("No se pudo generar " + read.payload + ": " + message(error));
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        image.setAdjustViewBounds(true);
+        image.setBackground(labelBackground());
+        image.setPadding(dp(8), dp(10), dp(8), dp(10));
+        image.setContentDescription("CÓDIGO " + read.payload);
+        LinearLayout.LayoutParams imageParams = matchWrap();
+        imageParams.setMargins(0, 0, 0, dp(12));
+        box.addView(image, imageParams);
+
+        List<ScanCode.Match> matches = ScanCode.matches(read.kind, read.payload, catalog);
+        List<String> formulas = CodeDetails.formulas(read.kind, read.payload);
+        TextView status;
+        if (!matches.isEmpty()) {
+            List<String> labels = new ArrayList<>();
+            for (ScanCode.Match m : matches) labels.add(m.getLabel());
+            status = body("YA ESTÁ EN: " + String.join("; ", labels) + ".");
+            status.setTextColor(Neu.OK);
+        } else {
+            String text = "NO ESTÁ EN NINGUNA SECCIÓN NI EN EL CATÁLOGO.";
+            if (!formulas.isEmpty()) text += "\nTIENE LA FÓRMULA DE " + String.join(" Y ", formulas) + ".";
+            status = body(text);
+            status.setTextColor(Neu.WARN);
+        }
+        box.addView(status);
+
+        AlertDialog dialog = dialogBuilder()
+                .setTitle(read.kind.label + " · " + read.payload)
+                .setView(scrollable(box))
+                .setNegativeButton("CERRAR", null)
+                .create();
+        dialog.setCanceledOnTouchOutside(true);
+
+        if (!matches.isEmpty()) {
+            int shown = 0;
+            for (ScanCode.Match match : matches) {
+                if (shown++ == 6) break;
+                Button open = primaryButton("Abrir " + match.getLabel());
+                open.setOnClickListener(v -> { dialog.dismiss(); openMatch(match); });
+                box.addView(open, matchWrap());
+            }
+        } else {
+            for (String section : ScanCode.addOptions(read)) {
+                Button add = primaryButton("CATÁLOGO".equals(section) ? "Agregar al catálogo" : "Agregar a " + section);
+                add.setOnClickListener(v -> { dialog.dismiss(); addScannedRead(section, read); });
+                box.addView(add, matchWrap());
+            }
+        }
+        scanPopup = dialog;
+        dialog.show();
+    }
+
+    private ScrollView scrollable(View view) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view, matchWrap());
+        return scroll;
+    }
+
+    /** Abre la ficha del producto: en el Catálogo, o la edición de campos en T1…T3. */
+    private void openMatch(ScanCode.Match match) {
+        switch (match.section) {
+            case "T1":
+                for (CatalogStore.T1Item p : catalog.getT1()) if (p.id.equals(match.id)) { showT1Editor(p); return; }
+                break;
+            case "T1.3":
+                for (CatalogStore.T1Item p : catalog.getT13()) if (p.id.equals(match.id)) { showT13Editor(p); return; }
+                break;
+            case "T1.2":
+                for (CatalogStore.T12Item p : catalog.getT12()) if (p.id.equals(match.id)) { showT12Editor(p); return; }
+                break;
+            case "T2":
+                for (CatalogStore.T2Item p : catalog.getT2()) if (p.id.equals(match.id)) { showT2Editor(p); return; }
+                break;
+            case "T3":
+                for (CatalogStore.T3Item p : catalog.getT3()) if (p.id.equals(match.id)) { showT3Editor(p); return; }
+                break;
+            default: {
+                CatalogStore.ScannedItem item = catalog.findScanned(match.id);
+                if (item != null) { showScannedProduct(item); return; }
+            }
+        }
+        toast("El producto ya no está.");
+    }
+
+    /**
+     * AGREGAR A …: abre el mismo formulario de AGREGAR OTRO CÓDIGO con las cifras del código
+     * leído repartidas en sus campos (sin el verificador, que se vuelve a calcular).
+     * AGREGAR AL CATÁLOGO: INGRESAR PRODUCTO con este código.
+     */
+    private void addScannedRead(String section, ScanCode.Read read) {
+        String payload = read.payload;
+        try {
+            switch (section) {
+                case "T1": showT1Editor(null, ScanCode.draftT1(payload)); return;
+                case "T1.3": showT13Editor(null, ScanCode.draftT1(payload)); return;
+                case "T1.2": showT12Editor(null, ScanCode.draftT12(payload)); return;
+                case "T2": showT2Editor(null, ScanCode.draftT2(payload)); return;
+                case "T3": showT3Editor(null, ScanCode.draftT3(payload)); return;
+                default:
+                    discardIntakeDraft();
+                    intakeSaved = 0;
+                    startIntakeDraft(read);
+            }
+        } catch (RuntimeException error) {
+            showAlert("No se pudo agregar", message(error));
+        }
+    }
+
+    /** Cámara (sin el lector): entrega el código leído. UPC-A se toma como EAN-13 con 0 adelante. */
+    private void scanWithCamera(Consumer<ScanCode.Read> target) {
+        if (scanner == null) {
+            showAlert("Escáner no disponible", "El escáner no está disponible en este dispositivo.");
+            return;
+        }
+        scanner.startScan()
+                .addOnSuccessListener(barcode -> {
+                    String value = barcode.getRawValue();
+                    BarcodeKind kind = kindFromFormat(barcode.getFormat());
+                    if (value == null || value.isEmpty() || kind == null) {
+                        showAlert("Formato no compatible", "No se pudo reconocer un formato admitido.");
+                        return;
+                    }
+                    if (kind == BarcodeKind.UPCA && value.length() == 12) {
+                        kind = BarcodeKind.EAN13;
+                        value = "0" + value;
+                    }
+                    target.accept(new ScanCode.Read(kind, value));
+                })
+                .addOnCanceledListener(() -> toast("Escaneo cancelado."))
+                .addOnFailureListener(error -> showAlert("No se pudo escanear", message(error)));
+    }
+
+    // ------------------------------------------------------------ INGRESAR PRODUCTO
+
+    /** Producto que se está capturando (aún sin guardar). */
+    private static final class IntakeDraft {
+        final String id;
+        final String payload;
+        final String kind;
+        String name = "";
+        String weight = "";
+
+        IntakeDraft(String id, String payload, String kind) {
+            this.id = id;
+            this.payload = payload;
+            this.kind = kind;
+        }
+    }
+
+    private IntakeDraft intake;
+    private int intakeSaved;
+    private EditText intakeNameField;
+    private EditText intakeWeightField;
+
+    /** Botón + del Catálogo: sigue con el producto a medias o espera un código. */
+    private void showIntake() {
+        if (intake != null) showIntakeForm();
+        else showIntakeWaiting();
+    }
+
+    private void showIntakeWaiting() {
+        currentBackAction = this::closeIntake;
+        LinearLayout content = screen("Ingresar producto");
+
+        TextView waiting = new TextView(this);
+        waiting.setText("ESPERANDO CÓDIGO…");
+        waiting.setTextSize(24f);
+        waiting.setTypeface(Typeface.DEFAULT_BOLD);
+        waiting.setTextColor(Neu.LAVENDER);
+        waiting.setGravity(Gravity.CENTER);
+        waiting.setBackground(Neu.field(this));
+        waiting.setPadding(dp(12), dp(44), dp(12), dp(44));
+        LinearLayout.LayoutParams waitingParams = matchWrap();
+        waitingParams.setMargins(0, 0, 0, dp(16));
+        content.addView(waiting, waitingParams);
+
+        TextView help = body("Lee el código con el lector Steren. La etiqueta se genera sola y solo escribes nombre, peso y foto.");
+        help.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.addView(help);
+        if (intakeSaved > 0) {
+            TextView saved = body("Guardados en esta captura: " + intakeSaved);
+            saved.setTextColor(Neu.OK);
+            saved.setGravity(Gravity.CENTER_HORIZONTAL);
+            content.addView(saved);
+        }
+
+        Button camera = secondaryButton("Usar la cámara");
+        camera.setOnClickListener(v -> scanWithCamera(this::onIntakeCode));
+        content.addView(camera);
+        Button done = secondaryButton("Terminar");
+        done.setOnClickListener(v -> closeIntake());
+        content.addView(done);
+
+        setScreen(content);
+        scanTarget = this::onIntakeCode;
+    }
+
+    /** Código leído en INGRESAR PRODUCTO (con el lector o con la cámara). */
+    private void onIntakeCode(ScanCode.Read read) {
+        if (scanPopup != null && scanPopup.isShowing()) scanPopup.dismiss();
+        if (intake != null) {
+            // Se leyó otro código con uno a medias: si ya se puede guardar, se guarda; si no, se cambia.
+            captureIntakeFields();
+            if (intakeSavable()) saveIntake();
+            else discardIntakeDraft();
+            showIntakeWaiting();
+        }
+        List<ScanCode.Match> matches = ScanCode.matches(read.kind, read.payload, catalog);
+        if (!matches.isEmpty()) {
+            showIntakeExists(read, matches);
+            return;
+        }
+        startIntakeDraft(read);
+    }
+
+    /** YA EXISTE: NOMBRE, con la opción de abrir el producto (no se duplica). */
+    private void showIntakeExists(ScanCode.Read read, List<ScanCode.Match> matches) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        List<String> labels = new ArrayList<>();
+        boolean inCatalog = false;
+        for (ScanCode.Match m : matches) {
+            labels.add(m.getLabel());
+            if ("CATÁLOGO".equals(m.section)) inCatalog = true;
+        }
+        TextView text = body(read.payload + "\n" + String.join("\n", labels));
+        box.addView(text);
+        String first = displayName(matches.get(0).name);
+        AlertDialog dialog = dialogBuilder()
+                .setTitle("YA EXISTE: " + first)
+                .setView(scrollable(box))
+                .setNegativeButton("SEGUIR", null)
+                .create();
+        int shown = 0;
+        for (ScanCode.Match match : matches) {
+            if (shown++ == 4) break;
+            Button open = primaryButton("Abrir " + match.getLabel());
+            open.setOnClickListener(v -> {
+                dialog.dismiss();
+                intakeSaved = 0;
+                openMatch(match);
+            });
+            box.addView(open, matchWrap());
+        }
+        if (!inCatalog) {
+            // Está en una sección T pero no en el Catálogo: se puede agregar también ahí.
+            Button add = secondaryButton("Agregar al catálogo de todos modos");
+            add.setOnClickListener(v -> { dialog.dismiss(); startIntakeDraft(read); });
+            box.addView(add, matchWrap());
+        }
+        scanPopup = dialog;
+        dialog.show();
+    }
+
+    private void startIntakeDraft(ScanCode.Read read) {
+        intake = new IntakeDraft(catalog.newId("scan"), read.payload, read.kind.name());
+        showIntakeForm();
+    }
+
+    /** La etiqueta ya generada y abajo NOMBRE, PESO y FOTO. */
+    private void showIntakeForm() {
+        final IntakeDraft draft = intake;
+        if (draft == null) {
+            showIntakeWaiting();
+            return;
+        }
+        Bitmap bitmap;
+        try {
+            bitmap = renderBarcode(draft.payload, draft.payload, BarcodeKind.valueOf(draft.kind), Origin.HOME);
+        } catch (Exception error) {
+            intake = null;
+            showAlert("No se pudo generar", message(error));
+            showIntakeWaiting();
+            return;
+        }
+        currentBackAction = this::cancelIntakeDraft;
+        LinearLayout content = screen("Ingresar producto");
+
+        TextView status = body("Código nuevo: " + draft.payload);
+        status.setTextColor(Neu.OK);
+        content.addView(status);
+
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        image.setAdjustViewBounds(true);
+        image.setBackground(labelBackground());
+        image.setPadding(dp(8), dp(12), dp(8), dp(12));
+        LinearLayout.LayoutParams imageParams = matchWrap();
+        imageParams.setMargins(0, 0, 0, dp(14));
+        content.addView(image, imageParams);
+
+        EditText name = textField(draft.name);
+        name.setHint("NOMBRE DEL PRODUCTO");
+        content.addView(name);
+        EditText weight = addWeightField(content, draft.weight);
+
+        // Foto: se toma aquí mismo.
+        boolean hasPhoto = ProductPhotos.has(this, draft.id);
+        ImageView photo = new ImageView(this);
+        Bitmap saved = hasPhoto ? ProductPhotos.load(this, draft.id) : null;
+        if (saved != null) {
+            photo.setImageBitmap(saved);
+            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            photo.setContentDescription("FOTO DEL PRODUCTO");
+        } else {
+            photo.setImageDrawable(ProductPhotos.placeholder(this));
+            photo.setScaleType(ImageView.ScaleType.FIT_XY);
+            photo.setContentDescription("SIN FOTO");
+        }
+        final float radius = dp(14);
+        photo.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        photo.setClipToOutline(true);
+        photo.setOnClickListener(v -> takeIntakePhoto());
+        LinearLayout.LayoutParams photoParams = new LinearLayout.LayoutParams(dp(100), dp(120));
+        photoParams.gravity = Gravity.CENTER_HORIZONTAL;
+        photoParams.setMargins(0, 0, 0, dp(6));
+        content.addView(photo, photoParams);
+        Button takePhoto = secondaryButton(hasPhoto ? "Cambiar foto" : "Tomar foto");
+        takePhoto.setOnClickListener(v -> takeIntakePhoto());
+        content.addView(takePhoto);
+
+        Button save = primaryButton("Guardar y siguiente");
+        save.setOnClickListener(v -> {
+            captureIntakeFields();
+            if (!intakeSavable()) {
+                showAlert("Falta nombre o foto",
+                        "Para guardar escribe el nombre o toma la foto del producto. Lo demás se puede completar después.");
+                return;
+            }
+            saveIntake();
+            showIntakeWaiting();
+        });
+        content.addView(save);
+        Button cancel = secondaryButton("Cancelar");
+        cancel.setOnClickListener(v -> cancelIntakeDraft());
+        content.addView(cancel);
+
+        setScreen(content);
+        intakeNameField = name;
+        intakeWeightField = weight;
+        scanTarget = this::onIntakeCode;
+    }
+
+    /** Copia lo escrito en NOMBRE y PESO al producto a medias. */
+    private void captureIntakeFields() {
+        if (intake == null) return;
+        if (intakeNameField != null) intake.name = upper(intakeNameField.getText().toString().trim());
+        if (intakeWeightField != null) intake.weight = intakeWeightField.getText().toString().trim();
+    }
+
+    /** Para guardar basta el nombre o la foto; lo demás se edita luego. */
+    private boolean intakeSavable() {
+        return intake != null && (!intake.name.isEmpty() || ProductPhotos.has(this, intake.id));
+    }
+
+    private void saveIntake() {
+        IntakeDraft draft = intake;
+        if (draft == null) return;
+        catalog.saveScanned(new CatalogStore.ScannedItem(draft.id, draft.name, draft.payload, draft.kind,
+                draft.weight, ""));
+        CatalogBackup.markChanged(this);
+        intake = null;
+        intakeSaved++;
+        toast("Guardado: " + displayName(draft.name));
+    }
+
+    /** CANCELAR: se descarta el producto a medias (y su foto) y se vuelve a esperar. */
+    private void cancelIntakeDraft() {
+        discardIntakeDraft();
+        showIntakeWaiting();
+    }
+
+    private void discardIntakeDraft() {
+        if (intake != null && catalog.findScanned(intake.id) == null) ProductPhotos.delete(this, intake.id);
+        intake = null;
+    }
+
+    private void closeIntake() {
+        discardIntakeDraft();
+        intakeSaved = 0;
+        showScannedCatalog();
+    }
+
+    private void takeIntakePhoto() {
+        if (intake == null) return;
+        captureIntakeFields();
+        photoProductId = intake.id;
+        takePhoto(REQUEST_PRODUCT_PHOTO_CAMERA, "PRODUCTO_", "Pictures/Cornucopia/Productos");
+    }
+
+    /** Si Android cierra la app mientras la cámara está abierta, el producto a medias no se pierde. */
+    private void writeIntakeState(Bundle out) {
+        captureIntakeFields();
+        out.putInt("intakeSaved", intakeSaved);
+        if (intake == null) return;
+        out.putStringArray("intake", new String[]{intake.id, intake.payload, intake.kind, intake.name, intake.weight});
+    }
+
+    private void restoreIntake(Bundle in) {
+        intakeSaved = in.getInt("intakeSaved", 0);
+        String[] values = in.getStringArray("intake");
+        if (values == null || values.length < 5) return;
+        intake = new IntakeDraft(values[0], values[1], values[2]);
+        intake.name = values[3];
+        intake.weight = values[4];
+    }
+
     private LinearLayout screen(String title) {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -3046,7 +3578,19 @@ public final class MainActivity extends Activity {
     private void setScreen(LinearLayout content) {
         // Al salir de un producto, sus campos se quedan guardados.
         flushEditor();
-        ScrollView scroll = new ScrollView(this);
+        // Lo escrito en INGRESAR PRODUCTO se conserva si se sale a otra pantalla.
+        captureIntakeFields();
+        intakeNameField = null;
+        intakeWeightField = null;
+        scanTarget = null;
+        ScrollView scroll = new ScrollView(this) {
+            // Antes que el teclado en pantalla: los números del lector no entran al campo con cursor.
+            @Override
+            public boolean dispatchKeyEventPreIme(android.view.KeyEvent event) {
+                if (scannerInput.handle(event)) return true;
+                return super.dispatchKeyEventPreIme(event);
+            }
+        };
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Neu.BG);
         scroll.addView(content, matchWrap());
@@ -3074,7 +3618,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showScanOptions() {
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("ESCANEAR CÓDIGO")
                 .setItems(new String[]{
                         "CON LA CÁMARA",
@@ -3285,7 +3829,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showAlert(String title, String message) {
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle(upper(title))
                 .setMessage(upper(message))
                 .setPositiveButton("ACEPTAR", null)

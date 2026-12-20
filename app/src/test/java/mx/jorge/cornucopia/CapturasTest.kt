@@ -72,5 +72,39 @@ class CapturasTest {
         activity.call("showBarcode", String::class.java to null, String::class.java to code, String::class.java to code,
             BarcodeKind::class.java to BarcodeKind.CODE128, originClass to home, Runnable::class.java to null)
         activity.capture("4-escaneado-t1")
+
+        // 1.26: lector Steren e INGRESAR PRODUCTO.
+        store.saveScanned(CatalogStore.ScannedItem("s3", "", "7502252481000", "EAN13", ""))
+        activity.call("showScannedCatalog")
+        activity.capture("5-catalogo-con-mas")
+        activity.call("showIntake")
+        activity.capture("6-ingresar-esperando")
+        activity.call("onScannerRead", String::class.java to "7501055363056")
+        activity.capture("7-ingresar-producto")
+        activity.call("showHome")
+        activity.call("onScannerRead", String::class.java to "201030083203")
+        dialogCapture("8-lector-ventana-ean")
+        activity.call("onScannerRead", String::class.java to code)
+        dialogCapture("9-lector-ventana-t1")
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss(); idle()
+        // PNG de un producto T1: IMPRIMIR, GUARDAR, VER, CANCELAR.
+        activity.call("showT1Editor", CatalogStore.T1Item::class.java to CatalogStore(ctx).t1.first())
+        activity.window.decorView.let { root ->
+            val all = ArrayList<android.view.View>()
+            root.findViewsWithText(all, "GUARDAR Y GENERAR", android.view.View.FIND_VIEWS_WITH_TEXT)
+            all.first().performClick(); idle()
+            all.clear()
+            activity.window.decorView.findViewsWithText(all, "GENERAR IMAGEN", android.view.View.FIND_VIEWS_WITH_TEXT)
+            all.first().performClick(); idle()
+        }
+        activity.capture("10-png-producto-t1")
+    }
+
+    private fun dialogCapture(name: String) {
+        idle(); Thread.sleep(300); idle()
+        val root = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }
