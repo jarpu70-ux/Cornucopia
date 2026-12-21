@@ -193,8 +193,8 @@ class Version122Test {
         store.saveScanned(CatalogStore.ScannedItem("s1", "DOLORES GDE", "7501045400860", "EAN13", "0.35", "40"))
         val activity = start()
         activity.invoke("showScannedProduct", CatalogStore.ScannedItem::class.java to CatalogStore(ctx).findScanned("s1"))
-        assertEquals(listOf("ACTUALIZAR", "DETALLES", "IMPRIMIR", "GUARDAR EN GALERÍA", "VER EN GALERÍA",
-            "FOTO DEL PRODUCTO", "DESHACER"), activity.buttonTexts())
+        // 1.28: Imprimir, Detalles, Actualizar, Guardar en galería, Deshacer (la foto, tocando su recuadro).
+        assertEquals(listOf("IMPRIMIR", "DETALLES", "ACTUALIZAR", "GUARDAR EN GALERÍA", "DESHACER"), activity.buttonTexts())
 
         // ACTUALIZAR con 42 → anteriores; luego 45 y salir: se guarda.
         fun price() = activity.all().filterIsInstance<EditText>().first { it.isShown && it.text.toString() in setOf("40", "42", "45") }

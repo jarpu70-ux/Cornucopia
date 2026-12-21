@@ -155,6 +155,9 @@ class Version127Test {
         activity.deliver(ScanCode.Read(BarcodeKind.EAN13, "0201030083203"))
         assertEquals("0201030083203", WidgetState.scan(ctx)!!.payload)
         assertTrue(activity.isFinishing)
+        // 1.28: vuelve a la pantalla de inicio (no deja la app al frente).
+        val started = generateSequence { shadowOf(activity).nextStartedActivity }.toList()
+        assertTrue(started.any { it.action == Intent.ACTION_MAIN && it.hasCategory(Intent.CATEGORY_HOME) })
     }
 
     // ------------------------------------------------------------ ventanitas flotantes

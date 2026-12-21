@@ -2484,7 +2484,26 @@ public final class MainActivity extends Activity {
                         item.payload, item.kind, values.optString("weight"), values.optString("price"))))
                 .field("name", productName).field("weight", weight).field("price", price).start();
 
-        // 1. Actualizar: guarda nombre, peso y precio solo en Cornucopia (sin crear imagen en la galería).
+        // Orden (1.28): Imprimir, Detalles, Actualizar, Guardar en galería, Deshacer.
+        // La foto se toma o cambia tocando su recuadro (arriba).
+        // 1. Imprimir: impresión directa, sin guardar ni nombrar.
+        Button direct = primaryButton("Imprimir");
+        direct.setOnClickListener(v -> {
+            String weightValue = keepWeight(item, weight, price);
+            String subtitle = weightValue.isEmpty()
+                    ? upper(item.name)
+                    : upper(item.name) + " · " + weightValue + " KG";
+            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, false, subtitle, null,
+                    galleryName(item.name, weightValue));
+        });
+        content.addView(direct);
+
+        // 2. Detalles: qué contiene y si cuadra con T1, T1.2, T1.3, T2 o T3.
+        Button details = accentButton("Detalles");
+        details.setOnClickListener(v -> showCodeDetails(kind, item.payload, null));
+        content.addView(details);
+
+        // 3. Actualizar: guarda nombre, peso y precio solo en Cornucopia (sin crear imagen en la galería).
         Button update = primaryButton("Actualizar");
         update.setOnClickListener(v -> {
             String newName = requireName(productName.getText().toString());
@@ -2509,23 +2528,6 @@ public final class MainActivity extends Activity {
         });
         content.addView(update);
 
-        // 2. Detalles: qué contiene y si cuadra con T1, T1.2, T1.3, T2 o T3.
-        Button details = accentButton("Detalles");
-        details.setOnClickListener(v -> showCodeDetails(kind, item.payload, null));
-        content.addView(details);
-
-        // 3. Imprimir: impresión directa, sin guardar ni nombrar.
-        Button direct = primaryButton("Imprimir");
-        direct.setOnClickListener(v -> {
-            String weightValue = keepWeight(item, weight, price);
-            String subtitle = weightValue.isEmpty()
-                    ? upper(item.name)
-                    : upper(item.name) + " · " + weightValue + " KG";
-            showPrintDialog(item.name, item.payload, item.payload, kind, false, false, false, subtitle, null,
-                    galleryName(item.name, weightValue));
-        });
-        content.addView(direct);
-
         // 4. Guardar en galería: NOMBRE-PESO.png (sin peso: NOMBRE.png).
         final Uri[] savedHere = {null};
         Button saveToGallery = secondaryButton("Guardar en galería");
@@ -2541,32 +2543,7 @@ public final class MainActivity extends Activity {
         });
         content.addView(saveToGallery);
 
-        // 5. Ver en galería: la imagen guardada de este producto.
-        Button viewGallery = secondaryButton("Ver en galería");
-        viewGallery.setOnClickListener(v -> {
-            if (savedHere[0] != null) {
-                lastSavedImage = savedHere[0];
-                openLastImage();
-                return;
-            }
-            String fileName = galleryName(item.name, weight.getText().toString().trim()) + ".png";
-            runAsync(() -> findGalleryImage(fileName), uri -> {
-                if (uri == null) {
-                    toast("Todavía no hay imagen en la galería: usa Guardar en galería.");
-                    return;
-                }
-                lastSavedImage = uri;
-                openLastImage();
-            });
-        });
-        content.addView(viewGallery);
-
-        // 6. Foto del producto: tomarla, elegirla de la galería o quitarla.
-        Button photo = secondaryButton("Foto del producto");
-        photo.setOnClickListener(v -> chooseProductPhoto(item));
-        content.addView(photo);
-
-        // 7. Deshacer: valores anteriores o valores originales.
+        // 5. Deshacer: valores anteriores o valores originales.
         Button undo = secondaryButton("Deshacer");
         undo.setOnClickListener(v -> showUndo(form));
         content.addView(undo);

@@ -1,6 +1,7 @@
 package mx.jorge.cornucopia
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -26,20 +27,20 @@ class WidgetScanActivity : Activity() {
                 .build())
         } catch (error: RuntimeException) {
             toast("EL ESCÁNER NO ESTÁ DISPONIBLE EN ESTE TELÉFONO.")
-            finish()
+            backToHome()
             return
         }
         try {
             scanner.startScan()
                 .addOnSuccessListener { barcode -> deliver(ScanCode.fromCamera(barcode.format, barcode.rawValue)) }
-                .addOnCanceledListener { finish() }
+                .addOnCanceledListener { backToHome() }
                 .addOnFailureListener { error ->
                     toast("NO SE PUDO ESCANEAR: " + (error.message ?: "").uppercase())
-                    finish()
+                    backToHome()
                 }
         } catch (error: RuntimeException) {
             toast("NO SE PUDO ABRIR LA CÁMARA.")
-            finish()
+            backToHome()
         }
     }
 
@@ -50,6 +51,19 @@ class WidgetScanActivity : Activity() {
         } else {
             WidgetState.setScan(this, read)
             CatalogWidget.refresh(this)
+        }
+        backToHome()
+    }
+
+    /**
+     * La cámara de Google se abre dentro de la tarea de Cornucopia y al terminar dejaba la app
+     * al frente. Se vuelve a la pantalla de inicio, donde el widget ya muestra el PNG.
+     */
+    private fun backToHome() {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         finish()
     }
