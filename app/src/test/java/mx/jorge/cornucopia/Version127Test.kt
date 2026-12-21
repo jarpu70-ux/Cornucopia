@@ -54,10 +54,10 @@ class Version127Test {
 
     private fun seed(): CatalogStore {
         val store = CatalogStore(ctx)
-        store.saveScanned(CatalogStore.ScannedItem("s1", "MEDIA CREMA LALA", "7501020000001", "EAN13", "0.264"))
-        store.saveScanned(CatalogStore.ScannedItem("s2", "MEDIA CREMA ALPURA", "7501020000002", "EAN13", "0.27", "23.50"))
-        store.saveScanned(CatalogStore.ScannedItem("s3", "TUNY EXPRESS", "7501020000003", "EAN13", "0.18"))
-        store.saveScanned(CatalogStore.ScannedItem("s4", "", "7501020000004", "EAN13", ""))
+        store.saveScanned(CatalogStore.ScannedItem("s1", "MEDIA CREMA LALA", "7501020000016", "EAN13", "0.264"))
+        store.saveScanned(CatalogStore.ScannedItem("s2", "MEDIA CREMA ALPURA", "7501020000023", "EAN13", "0.27", "23.50"))
+        store.saveScanned(CatalogStore.ScannedItem("s3", "TUNY EXPRESS", "7501020000030", "EAN13", "0.18"))
+        store.saveScanned(CatalogStore.ScannedItem("s4", "", "7501020000047", "EAN13", ""))
         return store
     }
 
@@ -136,7 +136,7 @@ class Version127Test {
     @Test
     fun scannedKnownCode_saysYaExiste_withAbrir() {
         seed()
-        WidgetState.setScan(ctx, ScanCode.Read(BarcodeKind.EAN13, "7501020000002"))
+        WidgetState.setScan(ctx, ScanCode.Read(BarcodeKind.EAN13, "7501020000023"))
         val w = widgetView()
         assertEquals("YA EXISTE: CATÁLOGO · MEDIA CREMA ALPURA", w.text(R.id.wc_scan_status))
         assertEquals("ABRIR CATÁLOGO · MEDIA CREMA ALPURA", w.text(R.id.wc_opt1))
