@@ -98,6 +98,59 @@ class CapturasTest {
             all.first().performClick(); idle()
         }
         activity.capture("10-png-producto-t1")
+
+        // 1.27: widget del Catálogo y sus ventanitas.
+        WidgetState.setScan(ctx, ScanCode.Read(BarcodeKind.EAN13, "7501055363056"))
+        viewCapture("11-widget-escaneo", CatalogWidget.build(ctx, 1).apply(ctx, android.widget.FrameLayout(ctx)))
+        WidgetState.clearScan(ctx)
+        val list = android.view.LayoutInflater.from(ctx).inflate(R.layout.widget_catalog, null)
+        val box = list.findViewById<android.widget.FrameLayout>(R.id.wc_list_box)
+        box.removeAllViews()
+        val rows = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val factory = CatalogWidgetService.Factory(ctx)
+        factory.onDataSetChanged()
+        for (i in 0 until factory.count) rows.addView(factory.getViewAt(i).apply(ctx, rows))
+        box.addView(rows)
+        viewCapture("12-widget-lista", list)
+        val search = Robolectric.buildActivity(WidgetSearchActivity::class.java).setup().get()
+        val searchRoot = search.window.decorView
+        val all = ArrayList<android.view.View>()
+        fun walk(v: android.view.View) { all.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+        walk(searchRoot)
+        all.filterIsInstance<android.widget.EditText>().single().setText("ITAL")
+        activityCapture("13-widget-buscar", search)
+        val intake = Robolectric.buildActivity(WidgetIntakeActivity::class.java,
+            android.content.Intent(ctx, WidgetIntakeActivity::class.java)
+                .putExtra(WidgetState.EXTRA_PAYLOAD, "7501055363056").putExtra(WidgetState.EXTRA_KIND, "EAN13")).setup().get()
+        activityCapture("14-widget-ingresar", intake)
+    }
+
+    /** Un widget (o una vista suelta) del tamaño de 4 × 4 celdas, sobre un fondo de inicio oscuro. */
+    private fun viewCapture(name: String, view: android.view.View) {
+        val density = ctx.resources.displayMetrics.density
+        val w = (340 * density).toInt(); val h = (430 * density).toInt()
+        val frame = android.widget.FrameLayout(ctx)
+        frame.setBackgroundColor(0xFF1B1C33.toInt())
+        val pad = (12 * density).toInt()
+        frame.setPadding(pad, pad, pad, pad)
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        frame.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        frame.measure(android.view.View.MeasureSpec.makeMeasureSpec(w + 2 * pad, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(h + 2 * pad, android.view.View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+        val bitmap = Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
+        frame.draw(Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun activityCapture(name: String, activity: android.app.Activity) {
+        idle(); Thread.sleep(300); idle()
+        val root = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        // Pantalla de inicio de fondo (la ventanita es transparente).
+        Canvas(bitmap).drawColor(0xFF3A2F5E.toInt())
+        root.draw(Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun dialogCapture(name: String) {

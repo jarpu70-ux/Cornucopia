@@ -133,6 +133,7 @@ object CatalogBackup {
     @JvmStatic
     fun markChanged(context: Context) {
         context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
+        CatalogWidget.refresh(context)
     }
 
     @JvmStatic

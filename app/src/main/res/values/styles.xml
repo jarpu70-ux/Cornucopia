@@ -26,4 +26,35 @@
         <item name="android:textColorAlertDialogListItem">@color/neu_text</item>
         <item name="android:colorControlActivated">@color/neu_lavender</item>
     </style>
+
+    <!-- Ventanitas flotantes del widget del Catálogo (sobre la pantalla de inicio). -->
+    <style name="WidgetPopup" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+
+    <!-- Escaneo desde el widget: sin pantalla propia, solo la cámara. -->
+    <style name="WidgetInvisible" parent="android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Botones de opciones del widget (Agregar a…, Abrir…, Cerrar). -->
+    <style name="WidgetOption">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

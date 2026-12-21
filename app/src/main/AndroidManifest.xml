@@ -41,6 +41,44 @@
                 android:resource="@xml/widget_cornucopia_info" />
         </receiver>
         <receiver
+            android:name=".CatalogWidget"
+            android:exported="false"
+            android:label="@string/catalog_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_catalog_info" />
+        </receiver>
+        <service
+            android:name=".CatalogWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <activity
+            android:name=".WidgetSearchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="mx.jorge.cornucopia.widget"
+            android:theme="@style/WidgetPopup"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+        <activity
+            android:name=".WidgetScanActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="mx.jorge.cornucopia.widget"
+            android:theme="@style/WidgetInvisible" />
+        <activity
+            android:name=".WidgetIntakeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="mx.jorge.cornucopia.widget"
+            android:theme="@style/WidgetPopup"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <receiver
             android:name=".BackupAlarmReceiver"
             android:exported="false">
             <intent-filter>

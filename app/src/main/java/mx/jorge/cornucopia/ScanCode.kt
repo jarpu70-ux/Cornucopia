@@ -37,6 +37,24 @@ object ScanCode {
         }
     }
 
+    /**
+     * Lo que leyó la cámara (escáner de Google). UPC-A se toma como EAN-13 con 0 adelante,
+     * igual que lo que manda el lector Steren. null si el formato no lo usa la app.
+     */
+    @JvmStatic
+    fun fromCamera(format: Int, raw: String?): Read? {
+        if (raw.isNullOrEmpty()) return null
+        return when (format) {
+            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_13 -> Read(BarcodeKind.EAN13, raw)
+            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_8 -> Read(BarcodeKind.EAN8, raw)
+            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_A ->
+                if (raw.length == 12) Read(BarcodeKind.EAN13, "0$raw") else Read(BarcodeKind.UPCA, raw)
+            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_E -> Read(BarcodeKind.UPCE, raw)
+            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_CODE_128 -> Read(BarcodeKind.CODE128, raw)
+            else -> null
+        }
+    }
+
     /** Verificador EAN/UPC (pesos 3 y 1 desde la derecha). */
     private fun eanCheck(digits: String): Int {
         var sum = 0

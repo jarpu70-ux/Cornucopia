@@ -117,6 +117,7 @@ public final class MainActivity extends Activity {
     /** Botón REPETIR ÚLTIMA del widget, o un botón de la banda tocado en CALIBRACIÓN. */
     private void handleLaunchIntent(Intent intent) {
         if (intent == null) return;
+        if (handleWidgetIntent(intent)) return;
         String scan = intent.getStringExtra(EXTRA_SCAN);
         if (scan != null) {
             intent.removeExtra(EXTRA_SCAN);
@@ -155,6 +156,53 @@ public final class MainActivity extends Activity {
         background.shutdownNow();
         directPrinter.release();
         super.onDestroy();
+    }
+
+    /**
+     * Botones del widget del Catálogo: abrir la ficha de un producto, abrir lo que coincide con
+     * un código escaneado o agregarlo a una sección (formulario con las cifras repartidas).
+     */
+    private boolean handleWidgetIntent(Intent intent) {
+        String action = intent.getAction();
+        if (WidgetState.ACTION_OPEN_PRODUCT.equals(action)) {
+            intent.setAction(null);
+            CatalogStore.ScannedItem item = catalog.findScanned(intent.getStringExtra(WidgetState.EXTRA_PRODUCT_ID));
+            if (item != null) showScannedProduct(item);
+            else toast("El producto ya no está en el catálogo.");
+            return true;
+        }
+        if (WidgetState.ACTION_OPEN_MATCH.equals(action)) {
+            intent.setAction(null);
+            WidgetState.clearScan(this);
+            CatalogWidget.refresh(this);
+            String section = intent.getStringExtra(WidgetState.EXTRA_SECTION);
+            String id = intent.getStringExtra(WidgetState.EXTRA_PRODUCT_ID);
+            if (section != null && id != null) openMatch(new ScanCode.Match(section, id, ""));
+            return true;
+        }
+        if (WidgetState.ACTION_ADD_SCANNED.equals(action)) {
+            intent.setAction(null);
+            WidgetState.clearScan(this);
+            CatalogWidget.refresh(this);
+            String section = intent.getStringExtra(WidgetState.EXTRA_SECTION);
+            String payload = intent.getStringExtra(WidgetState.EXTRA_PAYLOAD);
+            String kind = intent.getStringExtra(WidgetState.EXTRA_KIND);
+            if (section == null || payload == null || kind == null) return true;
+            try {
+                addScannedRead(section, new ScanCode.Read(BarcodeKind.valueOf(kind), payload));
+            } catch (IllegalArgumentException error) {
+                showAlert("No se pudo agregar", message(error));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // El widget del Catálogo refleja lo que cambió en la app.
+        CatalogWidget.refresh(this);
     }
 
     /** Las teclas del lector Steren no llegan a la pantalla: se juntan y se entrega el código. */

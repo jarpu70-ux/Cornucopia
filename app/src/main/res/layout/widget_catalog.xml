@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget del Catálogo: buscador + escaneo, lista con miniaturas o el código escaneado. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wc_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@null"
+            android:src="@mipmap/ic_launcher_round" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="CORNUCOPIA · CATÁLOGO"
+            android:textColor="#ABAACB"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/wc_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_field"
+            android:contentDescription="BUSCAR NOMBRE O PESO"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search"
+                android:tint="#ABAACB" />
+
+            <TextView
+                android:id="@+id/wc_query"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="BUSCAR NOMBRE O PESO"
+                android:textColor="#7F7EA6"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/wc_scan"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_scan_button"
+            android:contentDescription="ESCANEAR"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_scan" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/wc_list_box"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/wc_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@drawable/widget_divider"
+            android:dividerHeight="1dp"
+            android:scrollbarStyle="outsideOverlay" />
+
+        <TextView
+            android:id="@+id/wc_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="12dp"
+            android:text="TODAVÍA NO HAY PRODUCTOS EN EL CATÁLOGO."
+            android:textColor="#ABAACB"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/wc_scan_box"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/wc_scan_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#ECEBF7"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/wc_scan_close"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:contentDescription="CERRAR"
+                android:padding="5dp"
+                android:src="@drawable/ic_close"
+                android:tint="#ABAACB" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/wc_scan_image"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:adjustViewBounds="true"
+            android:background="@drawable/widget_label_white"
+            android:contentDescription="PNG DEL CÓDIGO"
+            android:maxHeight="120dp"
+            android:padding="8dp"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/wc_scan_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:textColor="#F2A65A"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/wc_opt1"
+            style="@style/WidgetOption"
+            android:background="@drawable/button_primary" />
+
+        <TextView
+            android:id="@+id/wc_opt2"
+            style="@style/WidgetOption"
+            android:background="@drawable/button_primary" />
+
+        <TextView
+            android:id="@+id/wc_opt3"
+            style="@style/WidgetOption"
+            android:background="@drawable/button_primary" />
+
+        <TextView
+            android:id="@+id/wc_opt_close"
+            style="@style/WidgetOption"
+            android:background="@drawable/button_secondary"
+            android:text="CERRAR"
+            android:textColor="#ECEBF7" />
+    </LinearLayout>
+</LinearLayout>
