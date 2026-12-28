@@ -118,6 +118,8 @@ object Catalogo {
 
     fun addListener(listener: Runnable) { listeners.add(listener) }
     fun removeListener(listener: Runnable) { listeners.remove(listener) }
+    /** Pruebas: olvida las pantallas que quedaron abiertas. */
+    fun clearListeners() { listeners.clear() }
     fun notifyChanged() {
         for (l in listeners) main.post(l)
     }

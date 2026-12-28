@@ -41,6 +41,7 @@ class FichaActivity : Activity() {
     }
 
     private fun build() {
+        if (isFinishing || isDestroyed) return
         val p = Catalogo.find(this, intent.getStringExtra(EXTRA_ID))
         if (p == null) {
             finish()

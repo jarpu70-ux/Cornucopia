@@ -75,6 +75,7 @@ class RelojTest {
 
     @Before
     fun setUp() {
+        Catalogo.clearListeners()
         Enlace.transporte = fake
         Catalogo.dir(ctx).deleteRecursively()
         Ultima.imageFile(ctx).delete()
@@ -83,6 +84,7 @@ class RelojTest {
 
     @After
     fun tearDown() {
+        Catalogo.clearListeners()
         Enlace.transporte = Enlace.PlayServices
     }
 
@@ -353,7 +355,11 @@ class RelojTest {
 
         // Mosaico con el renderizador de Tiles (si no se puede dibujar aquí, solo se avisa).
         runCatching { tileCapture("reloj-5-mosaico") }
-            .onFailure { println("MOSAICO: no se pudo dibujar en la prueba: $it") }
+            .onFailure { e ->
+                var c: Throwable? = e
+                while (c != null) { println("MOSAICO: no se pudo dibujar en la prueba: $c"); c = c.cause }
+                (e.cause ?: e).printStackTrace(System.out)
+            }
     }
 
     @Suppress("UNCHECKED_CAST")

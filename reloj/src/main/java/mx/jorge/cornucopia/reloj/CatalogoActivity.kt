@@ -150,6 +150,7 @@ class CatalogoActivity : Activity() {
     }
 
     private fun reload() {
+        if (isDestroyed) return
         val copia = Catalogo.copia(this)
         val items = Catalogo.buscar(copia.productos, query)
         adapter.set(items)
