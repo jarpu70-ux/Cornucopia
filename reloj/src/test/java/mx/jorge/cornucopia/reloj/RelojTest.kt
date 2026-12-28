@@ -108,9 +108,9 @@ class RelojTest {
         val items = listOf(
             arrayOf("s1", "Quaker fresas crema", "7501055363056", "EAN13", "0.045", "", "quaker"),
             arrayOf("s2", "Tuny express", "7501045400860", "EAN13", "0.18", "29", "tuny"),
-            arrayOf("s3", "Media crema Lala", "7501020000028", "EAN13", "0.264", "24", "lala"),
-            arrayOf("s4", "Media crema Alpura", "7501020000035", "EAN13", "0.27", "26.50", "alpura"),
-            arrayOf("s5", "Dolores gde", "7501020000042", "EAN13", "0.35", "", "dolores"),
+            arrayOf("s3", "Media crema Lala", "7501020000023", "EAN13", "0.264", "24", "lala"),
+            arrayOf("s4", "Media crema Alpura", "7501020000030", "EAN13", "0.27", "26.50", "alpura"),
+            arrayOf("s5", "Dolores gde", "7501020000047", "EAN13", "0.35", "", "dolores"),
             arrayOf("s6", "", "2503538003200010251", "CODE128", "", "", ""),
         )
         val arr = JSONArray()
@@ -131,9 +131,9 @@ class RelojTest {
     private fun instalar() = Catalogo.install(ctx, paquete().inputStream())
 
     private fun ultima() {
-        val label = Codigo.label(BarcodeKind.EAN13, "7501020000028", 420)
+        val label = Codigo.label(BarcodeKind.EAN13, "7501020000023", 420)
         val png = ByteArrayOutputStream().also { label.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        Ultima.save(ctx, Ultima.Info("MEDIA CREMA LALA", "7501020000028", 2, "D11_H", 142, 1_000L), png)
+        Ultima.save(ctx, Ultima.Info("MEDIA CREMA LALA", "7501020000023", 2, "D11_H", 142, 1_000L), png)
     }
 
     // ------------------------------------------------------------------ datos
@@ -181,7 +181,7 @@ class RelojTest {
 
     @Test
     fun codigoEnPantallaSeLee() {
-        for ((kind, payload) in listOf(BarcodeKind.EAN13 to "7501020000028", BarcodeKind.CODE128 to "2503538003200010251",
+        for ((kind, payload) in listOf(BarcodeKind.EAN13 to "7501020000023", BarcodeKind.CODE128 to "2503538003200010251",
                 BarcodeKind.EAN8 to "96385074")) {
             val bitmap = Codigo.scan(kind, payload, 412, 158, 25f)
             assertTrue("$kind cabe", bitmap.width <= 412)

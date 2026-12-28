@@ -52,7 +52,7 @@ class Version129Test {
         PrinterLink.keepAliveMs = 180_000
         runBlocking { PrinterLink.closeNow() }
         val store = CatalogStore(ctx)
-        store.saveScanned(CatalogStore.ScannedItem("s1", "MEDIA CREMA LALA", "7501020000028", "EAN13", "0.264", "24"))
+        store.saveScanned(CatalogStore.ScannedItem("s1", "MEDIA CREMA LALA", "7501020000023", "EAN13", "0.264", "24"))
         store.saveScanned(CatalogStore.ScannedItem("s2", "PYMAM", "2503538003200010251", "CODE128", ""))
         val photo = Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2E86C1.toInt()) }
         ProductPhotos.file(ctx, "s1").outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 85, it) }
@@ -96,7 +96,7 @@ class Version129Test {
         assertEquals(2, productos.length())
         val lala = (0 until productos.length()).map { productos.getJSONObject(it) }.first { it.getString("id") == "s1" }
         assertEquals("MEDIA CREMA LALA", lala.getString("name"))
-        assertEquals("7501020000028", lala.getString("payload"))
+        assertEquals("7501020000023", lala.getString("payload"))
         assertEquals("EAN13", lala.getString("kind"))
         assertEquals("0.264", lala.getString("weight"))
         assertTrue(lala.getBoolean("foto"))
@@ -213,7 +213,7 @@ class Version129Test {
 
     @Test
     fun estadoCorto() {
-        assertEquals("IMPRIMIENDO 1 DE 2", WatchPrinter.shortStatus("Imprimiendo 1 de 2: EAN-13 7501020000028"))
+        assertEquals("IMPRIMIENDO 1 DE 2", WatchPrinter.shortStatus("Imprimiendo 1 de 2: EAN-13 7501020000023"))
         assertEquals("IMPRESORA CONECTADA", WatchPrinter.shortStatus("CONEXIÓN ABIERTA: D11_H · ETIQUETA 50 MM"))
         assertEquals("CONECTANDO CON LA IMPRESORA NIIMBOT…", WatchPrinter.shortStatus("Conectando con la impresora NIIMBOT…"))
     }
