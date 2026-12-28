@@ -34,7 +34,7 @@ jobs:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
       - name: Run tests
-        run: gradle :app:testDebugUnitTest --no-daemon --continue
+        run: gradle :app:testDebugUnitTest :reloj:testDebugUnitTest --no-daemon --continue
 
       - name: Save QA report
         if: always()
@@ -44,3 +44,5 @@ jobs:
           path: |
             app/build/qa/
             app/build/reports/tests/
+            reloj/build/qa/
+            reloj/build/reports/tests/

@@ -134,6 +134,8 @@ object CatalogBackup {
     fun markChanged(context: Context) {
         context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().remove("hash").apply()
         CatalogWidget.refresh(context)
+        // 1.29: el reloj recibe el Catálogo actualizado (solo si ya se conectó alguna vez).
+        WatchLink.catalogChanged(context)
     }
 
     @JvmStatic

@@ -25,9 +25,10 @@ jobs:
           log-accepted-android-sdk-licenses: "false"
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - name: Capturas
-        run: gradle :app:testDebugUnitTest --no-daemon --tests mx.jorge.cornucopia.CapturasTest
+        run: gradle :app:testDebugUnitTest --tests mx.jorge.cornucopia.CapturasTest :reloj:testDebugUnitTest --tests mx.jorge.cornucopia.reloj.RelojTest --no-daemon
       - name: Publicar en la rama capturas-android
         run: |
+          cp reloj/build/qa/capturas/*.png app/build/qa/capturas/ || true
           cd app/build/qa/capturas
           git init -q -b capturas-android
           git config user.name "github-actions"

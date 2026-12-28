@@ -89,6 +89,8 @@ class DirectPrinter(context: Context) {
                 })
                 if (request != null) PrintLog.setLastRequest(appContext, request)
                 CornucopiaWidget.updateAll(appContext)
+                // 1.29: el mosaico del reloj muestra la última etiqueta.
+                WatchLink.lastChanged(appContext)
                 callback.onDone(printed, labels.size)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

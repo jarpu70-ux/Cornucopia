@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 1.29: imprimir lo que pide el reloj aunque la app esté cerrada. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <queries>
         <package android:name="com.gengcon.android.jccloudprinter" />
     </queries>
@@ -99,5 +103,21 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/niimbot_accessibility_service" />
         </service>
+        <!-- 1.29: Cornucopia en el reloj (pide catálogo e impresiones). -->
+        <service
+            android:name=".WatchService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/cornucopia"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".WatchPrintService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>

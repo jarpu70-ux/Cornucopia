@@ -149,6 +149,38 @@ public final class MainActivity extends Activity {
         CornucopiaWidget.updateAll(this);
         // Al volver (por ejemplo de CALIBRACIÓN) el estado pudo cambiar.
         if (currentBackAction == null) showHome();
+        // 1.29: si hay reloj, que tenga el Catálogo al día (solo se manda si cambió).
+        WatchLink.catalogChanged(this);
+        maybeAskBackgroundForWatch();
+    }
+
+    /**
+     * 1.29: una sola vez, cuando ya se conectó el reloj. Sin ahorro de batería, Android deja
+     * que Cornucopia imprima lo que pide el reloj aunque la app esté cerrada.
+     */
+    private void maybeAskBackgroundForWatch() {
+        if (!WatchLink.watchSeen(this) || WatchLink.backgroundAsked(this)) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (power == null || power.isIgnoringBatteryOptimizations(getPackageName())) return;
+        WatchLink.setBackgroundAsked(this);
+        dialogBuilder()
+                .setTitle("RELOJ CONECTADO")
+                .setMessage("PARA IMPRIMIR DESDE EL RELOJ AUNQUE CORNUCOPIA ESTÉ CERRADA, "
+                        + "PERMITE QUE FUNCIONE EN SEGUNDO PLANO (BATERÍA: SIN RESTRICCIONES).")
+                .setPositiveButton("PERMITIR", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (Exception ignored) {
+                            toast("Abre Ajustes › Apps › Cornucopia › Batería › Sin restricciones.");
+                        }
+                    }
+                })
+                .setNegativeButton("AHORA NO", null)
+                .show();
     }
 
     @Override

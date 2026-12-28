@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo">#2C2D4A</color>
+    <style name="Reloj" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:colorBackground">@color/fondo</item>
+        <item name="android:colorAccent">#A9A4F5</item>
+        <item name="android:textColor">#ECEBF7</item>
+    </style>
+    <!-- Código en pantalla completa: blanco, para que lo lea un lector. -->
+    <style name="Reloj.Blanco">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorBackground">@android:color/white</item>
+    </style>
+</resources>
