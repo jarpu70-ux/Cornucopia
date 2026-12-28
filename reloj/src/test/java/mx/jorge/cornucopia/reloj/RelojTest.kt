@@ -78,6 +78,7 @@ class RelojTest {
         Catalogo.clearListeners()
         Enlace.transporte = fake
         Catalogo.dir(ctx).deleteRecursively()
+        File(ctx.filesDir, "pendientes.json").delete()
         Ultima.imageFile(ctx).delete()
         File(ctx.filesDir, "ultima.json").delete()
     }
@@ -118,7 +119,19 @@ class RelojTest {
         val arr = JSONArray()
         for (i in items) arr.put(JSONObject().put("id", i[0]).put("name", i[1]).put("payload", i[2]).put("kind", i[3])
             .put("weight", i[4]).put("price", i[5]).put("foto", i[6].isNotEmpty()))
+        val secciones = JSONObject()
+            .put("T1", JSONArray()
+                .put(JSONObject().put("id", "t1-1").put("name", "PYMAM").put("code", "2503538").put("price", "003200").put("weight", "01025"))
+                .put(JSONObject().put("id", "t1-2").put("name", "CCHBCO").put("code", "2503659").put("price", "016300").put("weight", "00272")))
+            .put("T1.2", JSONArray().put(JSONObject().put("id", "t12-1").put("name", "PYMAM").put("first", "2503538")
+                .put("second", "00300").put("third", "0").put("measure", "00322").put("suffix", "P")))
+            .put("T1.3", JSONArray())
+            .put("T2", JSONArray().put(JSONObject().put("id", "t2-1").put("name", "PYMAM").put("productCode", "0201088")
+                .put("quantity", "32").put("unitPrice", "0.95")))
+            .put("T3", JSONArray().put(JSONObject().put("id", "t3-1").put("name", "BISTEC RES").put("code", "02309000")
+                .put("price", "18.54").put("weight", "2")))
         val root = JSONObject().put("formato", 1).put("productos", arr).put("impresora", "D11_H").put("hash", hash)
+            .put("secciones", secciones).put("sugerida", JSONObject().put("CODE128", 1).put("EAN", 2))
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             zip.putNextEntry(ZipEntry("catalogo.json")); zip.write(root.toString().toByteArray()); zip.closeEntry()
@@ -135,7 +148,7 @@ class RelojTest {
     private fun ultima() {
         val label = Codigo.label(BarcodeKind.EAN13, "7501020000023", 420)
         val png = ByteArrayOutputStream().also { label.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        Ultima.save(ctx, Ultima.Info("MEDIA CREMA LALA", "7501020000023", 2, "D11_H", 142, 1_000L), png)
+        Ultima.save(ctx, Ultima.Info("MEDIA CREMA LALA", "7501020000023", 2, "D11_H", 142, 1_000L, "1,1"), png)
     }
 
     // ------------------------------------------------------------------ datos
@@ -283,6 +296,179 @@ class RelojTest {
         assertTrue(Mosaico.version(ctx) != "0-0")
     }
 
+    // ------------------------------------------------------------------ 1.1: secciones T y densidad
+
+    @Test
+    fun seccionesConLasFormulasDelTelefono() {
+        instalar()
+        val copia = Catalogo.copia(ctx)
+        assertEquals(2, copia.secciones["T1"]!!.size)
+        assertEquals(0, copia.secciones["T1.3"]!!.size)
+        assertEquals(1, copia.sugerida(BarcodeKind.CODE128))
+        assertEquals(2, copia.sugerida(BarcodeKind.EAN13))
+        val t1 = Catalogo.findT(ctx, "T1", "t1-1")!!
+        assertEquals("2503538003200010251", Secciones.calcular(t1).payload)
+        assertEquals("PRECIO 003200 · PESO 01025", Secciones.resumen(t1))
+        val t3 = Secciones.calcular(Catalogo.findT(ctx, "T3", "t3-1")!!)
+        assertEquals("023090000037084", t3.payload)
+        assertEquals("IMPORTE · SE CALCULA" to "$37.08 · 003708", t3.extras.single())
+        val t2 = Secciones.calcular(Catalogo.findT(ctx, "T2", "t2-1")!!)
+        assertEquals("0201088030402", t2.payload)
+        assertEquals(BarcodeKind.EAN13, t2.kind)
+        val t12 = Secciones.calcular(Catalogo.findT(ctx, "T1.2", "t12-1")!!)
+        assertTrue(t12.display.endsWith("P"))
+        assertEquals(t12.payload + "P", t12.display)
+        // Un campo incompleto da el mismo aviso que el teléfono.
+        val roto = t1.copy(campos = t1.campos + ("weight" to "123"))
+        assertTrue(runCatching { Secciones.calcular(roto) }.isFailure)
+        assertEquals("FALTAN 2 DÍGITOS", Secciones.problema(Secciones.Campo("weight", "", 5), "123"))
+        assertNull(Secciones.problema(Secciones.Campo("price", "", 0), "18.54"))
+        assertEquals("ESCRIBE UN NÚMERO", Secciones.problema(Secciones.Campo("price", "", 0), "18."))
+    }
+
+    @Test
+    fun cambioEnElRelojSeVeYSeMandaAlTelefono() {
+        instalar()
+        val cambiado = Catalogo.editarT(ctx, "T1", "t1-1", "weight", "00850")!!
+        assertEquals("00850", cambiado.campos["weight"])
+        assertTrue(cambiado.pendiente)
+        assertEquals("2503538003200008502", Secciones.calcular(cambiado).payload)
+        assertEquals(1, Catalogo.pendientesPorMandar(ctx).size)
+        Enlace.guardar(ctx, cambiado)
+        waitUntil { fake.enviados.any { it.second == Enlace.PATH_SAVE } }
+        val body = JSONObject(fake.enviados.first { it.second == Enlace.PATH_SAVE }.third)
+        assertEquals("T1", body.getString("seccion"))
+        assertEquals("t1-1", body.getString("id"))
+        assertEquals("00850", body.getJSONObject("campos").getString("weight"))
+
+        // Al abrir la app se vuelve a mandar lo pendiente.
+        fake.enviados.clear()
+        Enlace.sincronizar(ctx)
+        waitUntil { fake.enviados.any { it.second == Enlace.PATH_SYNC } }
+        assertTrue(fake.enviados.any { it.second == Enlace.PATH_SAVE })
+
+        // Llega la copia del teléfono con el cambio: ya no está pendiente.
+        Catalogo.install(ctx, paqueteConPeso("h3", "00850").inputStream())
+        val confirmado = Catalogo.findT(ctx, "T1", "t1-1")!!
+        assertFalse(confirmado.pendiente)
+        assertEquals("00850", confirmado.campos["weight"])
+        assertTrue(Catalogo.pendientesPorMandar(ctx).isEmpty())
+
+        // Si el teléfono no lo acepta, se vuelve a lo del teléfono.
+        Catalogo.editarT(ctx, "T1", "t1-2", "price", "000001")
+        Datos.estadoGuardado(ctx, Enlace.Estado("x", "no_guardado", "NO", 0, 0, "", -1, "T1", "t1-2"))
+        assertEquals("016300", Catalogo.findT(ctx, "T1", "t1-2")!!.campos["price"])
+    }
+
+    /** Igual que [paquete], con otro peso para PYMAM de T1 (como si el teléfono ya lo guardó). */
+    private fun paqueteConPeso(hash: String, peso: String): ByteArray {
+        val original = java.util.zip.ZipInputStream(paquete(hash).inputStream())
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            while (true) {
+                val e = original.nextEntry ?: break
+                var data = original.readBytes()
+                if (e.name == "catalogo.json") {
+                    val root = JSONObject(String(data))
+                    root.getJSONObject("secciones").getJSONArray("T1").getJSONObject(0).put("weight", peso)
+                    data = root.toString().toByteArray()
+                }
+                zip.putNextEntry(ZipEntry(e.name)); zip.write(data); zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun tecladoNumerico() {
+        val digitos = Robolectric.buildActivity(TecladoActivity::class.java, Intent(ctx, TecladoActivity::class.java)
+            .putExtra(TecladoActivity.EXTRA_KEY, "weight").putExtra(TecladoActivity.EXTRA_LABEL, "PESO KG · 5 DÍGITOS")
+            .putExtra(TecladoActivity.EXTRA_VALUE, "01025").putExtra(TecladoActivity.EXTRA_DIGITS, 5)).setup().get()
+        assertEquals("01025", digitos.texto)
+        for (c in listOf("0", "0", "8", "5")) digitos.escribir(c)
+        assertEquals("0085", digitos.texto)
+        digitos.aceptar()
+        assertFalse("con 4 cifras no se acepta", digitos.isFinishing)
+        digitos.escribir("0"); digitos.escribir("9")
+        assertEquals("00850", digitos.texto)
+        digitos.escribir(".")
+        assertEquals("00850", digitos.texto)
+        digitos.aceptar()
+        assertTrue(digitos.isFinishing)
+        val result = shadowOf(digitos).resultIntent
+        assertEquals("00850", result.getStringExtra(TecladoActivity.EXTRA_VALUE))
+        assertEquals("weight", result.getStringExtra(TecladoActivity.EXTRA_KEY))
+
+        val decimal = Robolectric.buildActivity(TecladoActivity::class.java, Intent(ctx, TecladoActivity::class.java)
+            .putExtra(TecladoActivity.EXTRA_KEY, "price").putExtra(TecladoActivity.EXTRA_VALUE, "18.54")
+            .putExtra(TecladoActivity.EXTRA_DIGITS, 0)).setup().get()
+        decimal.borrarUno()
+        for (c in listOf("2", "3", ".", "4", ".", "5")) decimal.escribir(c)
+        assertEquals("23.45", decimal.texto)
+        decimal.aceptar()
+        assertTrue(decimal.isFinishing)
+    }
+
+    @Test
+    fun fichaTCambiaUnCampo() {
+        instalar()
+        val ficha = Robolectric.buildActivity(FichaTActivity::class.java, Intent(ctx, FichaTActivity::class.java)
+            .putExtra(FichaTActivity.EXTRA_SECCION, "T1").putExtra(FichaTActivity.EXTRA_ID, "t1-1")).setup().get()
+        ficha.cambiar("weight", "00850")
+        idle()
+        val found = ArrayList<View>()
+        ficha.window.decorView.findViewsWithText(found, "00850", View.FIND_VIEWS_WITH_TEXT)
+        assertTrue(found.isNotEmpty())
+        waitUntil { fake.enviados.any { it.second == Enlace.PATH_SAVE } }
+    }
+
+    @Test
+    fun imprimirTConDensidad() {
+        instalar()
+        Catalogo.editarT(ctx, "T1", "t1-1", "weight", "00850")
+        val a = imprimir(Intent(ctx, ImprimirActivity::class.java)
+            .putExtra(ImprimirActivity.EXTRA_SECCION, "T1").putExtra(ImprimirActivity.EXTRA_ID, "t1-1"))
+        assertEquals(listOf(1), a.patron.toList())
+        a.elegirPatron(intArrayOf(1, 2))
+        a.changeCopies(+1)
+        a.clickText("IMPRIMIR")
+        waitUntil { fake.enviados.any { it.second == Enlace.PATH_PRINT } }
+        val orden = JSONObject(fake.enviados.first { it.second == Enlace.PATH_PRINT }.third)
+        assertEquals("T1", orden.getString("seccion"))
+        assertEquals("t1-1", orden.getString("id"))
+        assertEquals("00850", orden.getJSONObject("campos").getString("weight"))
+        assertEquals(2, orden.getInt("copias"))
+        val d = orden.getJSONArray("densidades")
+        assertEquals(listOf(1, 2), (0 until d.length()).map { d.getInt(it) })
+
+        // Catálogo: la sugerida del EAN-13 es D2.
+        val c = imprimir(Intent(ctx, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, "s3"))
+        assertEquals(listOf(2), c.patron.toList())
+
+        // REPETIR toma el patrón de la última impresión.
+        Ultima.save(ctx, Ultima.Info("PYMAM", "2503538003200010251", 4, "D11_H", 100, 2_000L, "1,2,1,2"), null)
+        val r = imprimir(Intent(ctx, ImprimirActivity::class.java)
+            .putExtra(ImprimirActivity.EXTRA_ACTION, ImprimirActivity.ACTION_REPEAT))
+        assertEquals(listOf(1, 2), r.patron.toList())
+        assertEquals(2, r.copias)
+    }
+
+    @Test
+    fun inicioMuestraLasSecciones() {
+        instalar()
+        val inicio = Robolectric.buildActivity(InicioActivity::class.java).setup().get()
+        for (text in listOf("CATÁLOGO", "T1", "T1.2", "T1.3", "T2", "T3")) {
+            val found = ArrayList<View>()
+            inicio.window.decorView.findViewsWithText(found, text, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            assertTrue("falta $text", found.isNotEmpty())
+        }
+        val seccion = Robolectric.buildActivity(SeccionActivity::class.java, Intent(ctx, SeccionActivity::class.java)
+            .putExtra(SeccionActivity.EXTRA_SECCION, "T1")).setup().get()
+        assertEquals(2, seccion.list.adapter.count - seccion.list.headerViewsCount - seccion.list.footerViewsCount)
+        seccion.setQuery("cchbco")
+        assertEquals(1, seccion.list.adapter.count - seccion.list.headerViewsCount - seccion.list.footerViewsCount)
+    }
+
     // ------------------------------------------------------------------ capturas
 
     private fun save(view: View, name: String) {
@@ -352,6 +538,35 @@ class RelojTest {
         val codigo = Robolectric.buildActivity(CodigoActivity::class.java,
             Intent(ctx, CodigoActivity::class.java).putExtra(CodigoActivity.EXTRA_ID, "s3")).setup().get()
         codigo.capture("reloj-6-codigo")
+
+        // 1.1: inicio, secciones T, teclado y densidad.
+        val inicio = Robolectric.buildActivity(InicioActivity::class.java).setup().get()
+        inicio.capture("reloj-0-inicio")
+        val lista = Robolectric.buildActivity(SeccionActivity::class.java, Intent(ctx, SeccionActivity::class.java)
+            .putExtra(SeccionActivity.EXTRA_SECCION, "T1")).setup().get()
+        lista.capture("reloj-7-lista-t1")
+        val fichaT = Robolectric.buildActivity(FichaTActivity::class.java, Intent(ctx, FichaTActivity::class.java)
+            .putExtra(FichaTActivity.EXTRA_SECCION, "T1").putExtra(FichaTActivity.EXTRA_ID, "t1-1")).setup().get()
+        fichaT.capture("reloj-8-ficha-t1")
+        fichaT.scroll.scrollTo(0, 10_000)
+        fichaT.capture("reloj-8b-ficha-t1-abajo")
+        val teclado = Robolectric.buildActivity(TecladoActivity::class.java, Intent(ctx, TecladoActivity::class.java)
+            .putExtra(TecladoActivity.EXTRA_KEY, "weight").putExtra(TecladoActivity.EXTRA_LABEL, "PESO KG · 5 DÍGITOS")
+            .putExtra(TecladoActivity.EXTRA_VALUE, "01025").putExtra(TecladoActivity.EXTRA_DIGITS, 5)).setup().get()
+        for (c in listOf("0", "0", "8", "5")) teclado.escribir(c)
+        teclado.capture("reloj-9-teclado")
+        val tecladoDec = Robolectric.buildActivity(TecladoActivity::class.java, Intent(ctx, TecladoActivity::class.java)
+            .putExtra(TecladoActivity.EXTRA_KEY, "price").putExtra(TecladoActivity.EXTRA_LABEL, "PRECIO")
+            .putExtra(TecladoActivity.EXTRA_VALUE, "18.54").putExtra(TecladoActivity.EXTRA_DIGITS, 0)).setup().get()
+        tecladoDec.capture("reloj-9b-teclado-decimal")
+        val fichaT3 = Robolectric.buildActivity(FichaTActivity::class.java, Intent(ctx, FichaTActivity::class.java)
+            .putExtra(FichaTActivity.EXTRA_SECCION, "T3").putExtra(FichaTActivity.EXTRA_ID, "t3-1")).setup().get()
+        fichaT3.scroll.scrollTo(0, 10_000)
+        fichaT3.capture("reloj-10-ficha-t3-abajo")
+        val confirmarT = imprimir(Intent(ctx, ImprimirActivity::class.java)
+            .putExtra(ImprimirActivity.EXTRA_SECCION, "T1").putExtra(ImprimirActivity.EXTRA_ID, "t1-1"))
+        confirmarT.elegirPatron(intArrayOf(1, 2))
+        confirmarT.capture("reloj-11-confirmar-densidad")
 
         // Mosaico con el renderizador de Tiles (si no se puede dibujar aquí, solo se avisa).
         runCatching { tileCapture("reloj-5-mosaico") }

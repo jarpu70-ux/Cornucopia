@@ -30,8 +30,18 @@ data class Producto(
 object Catalogo {
     private const val DIR = "catalogo"
 
-    class Copia(val productos: List<Producto>, val impresora: String, val hash: String) {
-        val vacia: Boolean get() = productos.isEmpty()
+    class Copia(
+        val productos: List<Producto>,
+        val impresora: String,
+        val hash: String,
+        /** 1.1: T1, T1.2, T1.3, T2 y T3 tal como están en el teléfono. */
+        val secciones: Map<String, List<ProductoT>> = emptyMap(),
+        /** Densidad sugerida por tipo de código ("CODE128", "EAN"). */
+        val sugerida: Map<String, Int> = emptyMap(),
+    ) {
+        val vacia: Boolean get() = productos.isEmpty() && secciones.values.all { it.isEmpty() }
+        fun sugerida(kind: BarcodeKind): Int =
+            (if (kind == BarcodeKind.CODE128) sugerida["CODE128"] else sugerida["EAN"]) ?: 1
     }
 
     private val EMPTY = Copia(emptyList(), "", "")
@@ -67,7 +77,106 @@ object Catalogo {
             out.add(Producto(id, o.optString("name"), o.optString("payload"), o.optString("kind", "CODE128"),
                 o.optString("weight"), o.optString("price"), o.optBoolean("foto", false)))
         }
-        return Copia(out, root.optString("impresora"), root.optString("hash"))
+        val secciones = LinkedHashMap<String, List<ProductoT>>()
+        val sec = root.optJSONObject("secciones")
+        for (s in Secciones.TODAS) {
+            val items = ArrayList<ProductoT>()
+            val list = sec?.optJSONArray(s.key)
+            if (list != null) for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isEmpty()) continue
+                val campos = LinkedHashMap<String, String>()
+                for (c in s.campos) campos[c.key] = o.optString(c.key)
+                items.add(ProductoT(s.key, id, o.optString("name"), campos))
+            }
+            secciones[s.key] = items
+        }
+        val sugerida = HashMap<String, Int>()
+        root.optJSONObject("sugerida")?.let { o -> for (k in listOf("CODE128", "EAN")) if (o.has(k)) sugerida[k] = o.optInt(k, 1) }
+        return Copia(out, root.optString("impresora"), root.optString("hash"), secciones, sugerida)
+    }
+
+    // ------------------------------------------------------------------ secciones T y cambios del reloj
+
+    private fun pendientesFile(context: Context) = File(context.filesDir, "pendientes.json")
+    /** Un cambio del reloj se olvida si el teléfono no lo confirma en un día. */
+    const val PENDIENTE_MS = 24 * 60 * 60 * 1000L
+
+    private fun pendientes(context: Context): JSONObject =
+        runCatching { JSONObject(pendientesFile(context).readText()) }.getOrDefault(JSONObject())
+
+    private fun savePendientes(context: Context, o: JSONObject) {
+        pendientesFile(context).writeText(o.toString())
+    }
+
+    private fun clave(seccion: String, id: String) = "$seccion/$id"
+
+    /** Productos de la sección con los cambios del reloj que el teléfono aún no confirma. */
+    fun productosT(context: Context, seccion: String): List<ProductoT> {
+        val base = copia(context).secciones[seccion].orEmpty()
+        val pend = pendientes(context)
+        val now = System.currentTimeMillis()
+        return base.map { p ->
+            val e = pend.optJSONObject(clave(seccion, p.id)) ?: return@map p
+            if (now - e.optLong("hora") > PENDIENTE_MS) return@map p
+            val campos = LinkedHashMap(p.campos)
+            val c = e.optJSONObject("campos") ?: return@map p
+            for (k in c.keys()) if (campos.containsKey(k)) campos[k] = c.optString(k)
+            p.copy(campos = campos, pendiente = campos != p.campos)
+        }
+    }
+
+    fun findT(context: Context, seccion: String?, id: String?): ProductoT? {
+        if (seccion == null || id == null) return null
+        return productosT(context, seccion).firstOrNull { it.id == id }
+    }
+
+    /** Cambio hecho en el reloj: se ve de inmediato y se manda al teléfono. */
+    fun editarT(context: Context, seccion: String, id: String, campo: String, valor: String): ProductoT? {
+        val actual = findT(context, seccion, id) ?: return null
+        val campos = LinkedHashMap(actual.campos)
+        campos[campo] = valor
+        val pend = pendientes(context)
+        val e = JSONObject().put("hora", System.currentTimeMillis()).put("campos", JSONObject(campos as Map<*, *>))
+        pend.put(clave(seccion, id), e)
+        savePendientes(context, pend)
+        notifyChanged()
+        return findT(context, seccion, id)
+    }
+
+    /** Cambios por mandar (se vuelven a mandar al abrir la app). */
+    fun pendientesPorMandar(context: Context): List<ProductoT> {
+        val out = ArrayList<ProductoT>()
+        for (s in Secciones.TODAS) out.addAll(productosT(context, s.key).filter { it.pendiente })
+        return out
+    }
+
+    /** El teléfono confirmó (guardado) o rechazó (error) un cambio: ya no queda pendiente. */
+    fun olvidarPendiente(context: Context, seccion: String, id: String) {
+        val pend = pendientes(context)
+        if (!pend.has(clave(seccion, id))) return
+        pend.remove(clave(seccion, id))
+        savePendientes(context, pend)
+        notifyChanged()
+    }
+
+    /** Llegó una copia nueva: los cambios que ya trae (o los viejos) dejan de estar pendientes. */
+    private fun limpiarPendientes(context: Context, copia: Copia) {
+        val pend = pendientes(context)
+        if (pend.length() == 0) return
+        val now = System.currentTimeMillis()
+        val keys = pend.keys().asSequence().toList()
+        for (k in keys) {
+            val e = pend.optJSONObject(k)
+            val seccion = k.substringBefore('/')
+            val id = k.substringAfter('/')
+            val p = copia.secciones[seccion]?.firstOrNull { it.id == id }
+            val c = e?.optJSONObject("campos")
+            val igual = p != null && c != null && c.keys().asSequence().all { key -> p.campos[key] == c.optString(key) }
+            if (e == null || p == null || igual || now - e.optLong("hora") > PENDIENTE_MS) pend.remove(k)
+        }
+        savePendientes(context, pend)
     }
 
     /** Instala el paquete ZIP del teléfono. Si viene dañado, se conserva la copia anterior. */
@@ -96,6 +205,7 @@ object Catalogo {
         old.deleteRecursively()
         cache = null
         thumbs.evictAll()
+        limpiarPendientes(context, parsed)
         notifyChanged()
         return parsed
     }
@@ -164,6 +274,8 @@ object Ultima {
         val impresora: String,
         val quedan: Int,
         val hora: Long,
+        /** 1.1: densidad de cada etiqueta de la última impresión ("1,2,1,2"). */
+        val densidades: String = "",
     ) {
         val hay: Boolean get() = codigo.isNotEmpty()
     }
@@ -177,13 +289,14 @@ object Ultima {
         return runCatching {
             val o = JSONObject(file.readText())
             Info(o.optString("nombre"), o.optString("codigo"), o.optInt("copias", 1).coerceAtLeast(1),
-                o.optString("impresora"), o.optInt("quedan", -1), o.optLong("hora"))
+                o.optString("impresora"), o.optInt("quedan", -1), o.optLong("hora"), o.optString("densidades"))
         }.getOrNull()
     }
 
     fun save(context: Context, info: Info, png: ByteArray?) {
         val o = JSONObject().put("nombre", info.nombre).put("codigo", info.codigo).put("copias", info.copias)
             .put("impresora", info.impresora).put("quedan", info.quedan).put("hora", info.hora)
+            .put("densidades", info.densidades)
         val image = imageFile(context)
         if (png != null && png.isNotEmpty()) image.writeBytes(png) else image.delete()
         json(context).writeText(o.toString())

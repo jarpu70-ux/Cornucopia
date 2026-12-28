@@ -29,6 +29,8 @@ object Enlace {
     const val PATH_REPEAT = "/cornucopia/repetir"
     const val PATH_SYNC = "/cornucopia/sincronizar"
     const val PATH_STATUS = "/cornucopia/estado"
+    /** 1.1: cambios de campos de un producto T (el teléfono los guarda). */
+    const val PATH_SAVE = "/cornucopia/guardar"
     const val PHONE_CAPABILITY = "cornucopia_telefono"
 
     const val NO_PHONE = "NO ENCUENTRO EL TELÉFONO. REVISA QUE ESTÉ CERCA, CON BLUETOOTH Y CON CORNUCOPIA 1.29 O MÁS NUEVA."
@@ -42,12 +44,15 @@ object Enlace {
         val total: Int,
         val impresora: String,
         val quedan: Int,
+        val seccion: String = "",
+        val id: String = "",
     ) {
         companion object {
             fun parse(data: ByteArray?): Estado? = runCatching {
                 val o = JSONObject(String(data ?: ByteArray(0), Charsets.UTF_8))
                 Estado(o.optString("pedido"), o.optString("fase"), o.optString("mensaje"), o.optInt("impresas"),
-                    o.optInt("total"), o.optString("impresora"), o.optInt("quedan", -1))
+                    o.optInt("total"), o.optString("impresora"), o.optInt("quedan", -1),
+                    o.optString("seccion"), o.optString("id"))
             }.getOrNull()
         }
     }
@@ -104,14 +109,34 @@ object Enlace {
 
     fun nuevoPedido(): String = UUID.randomUUID().toString().substring(0, 8)
 
-    /** Al abrir la app: lee lo ya sincronizado y le pide al teléfono que mande lo más nuevo. */
+    /**
+     * Al abrir la app: lee lo ya sincronizado, vuelve a mandar los cambios que el teléfono
+     * aún no confirma y le pide que mande lo más nuevo.
+     */
     fun sincronizar(context: Context) {
         val app = context.applicationContext
         executor.execute {
             runCatching { transporte.revisarDatos(app) }
             runCatching {
                 val nodo = transporte.telefono(app) ?: return@runCatching
+                for (p in Catalogo.pendientesPorMandar(app)) {
+                    runCatching { transporte.enviar(app, nodo, PATH_SAVE, cambio(p).toString().toByteArray(Charsets.UTF_8)) }
+                }
                 transporte.enviar(app, nodo, PATH_SYNC, ByteArray(0))
+            }
+        }
+    }
+
+    private fun cambio(p: ProductoT): JSONObject = JSONObject().put("pedido", nuevoPedido()).put("seccion", p.seccion)
+        .put("id", p.id).put("campos", JSONObject(p.campos as Map<*, *>))
+
+    /** Cambio de campos de un producto T: al teléfono (si no está, se manda después). */
+    fun guardar(context: Context, p: ProductoT) {
+        val app = context.applicationContext
+        executor.execute {
+            runCatching {
+                val nodo = transporte.telefono(app) ?: return@runCatching
+                transporte.enviar(app, nodo, PATH_SAVE, cambio(p).toString().toByteArray(Charsets.UTF_8))
             }
         }
     }
@@ -168,8 +193,18 @@ object Datos {
         if (actual != null && actual.hora == hora && hora != 0L) return
         val png = map.getAsset("etiqueta")?.let { runCatching { leerAsset(context, it) }.getOrNull() }
         Ultima.save(context, Ultima.Info(map.getString("nombre", ""), map.getString("codigo", ""),
-            map.getInt("copias", 1), map.getString("impresora", ""), map.getInt("quedan", -1), hora), png)
+            map.getInt("copias", 1), map.getString("impresora", ""), map.getInt("quedan", -1), hora,
+            map.getString("densidades", "")), png)
         actualizarMosaico(context)
+    }
+
+    /**
+     * "guardado" (el teléfono ya tiene el cambio) o "no_guardado" (no lo aceptó: se vuelve
+     * a lo del teléfono): en los dos casos deja de estar pendiente.
+     */
+    fun estadoGuardado(context: Context, e: Enlace.Estado) {
+        if (e.seccion.isEmpty() || e.id.isEmpty()) return
+        if (e.fase == "guardado" || e.fase == "no_guardado") Catalogo.olvidarPendiente(context, e.seccion, e.id)
     }
 
     fun actualizarMosaico(context: Context) {

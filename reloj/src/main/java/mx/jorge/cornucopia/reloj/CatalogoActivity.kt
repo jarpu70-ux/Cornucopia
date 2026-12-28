@@ -155,8 +155,9 @@ class CatalogoActivity : Activity() {
         val items = Catalogo.buscar(copia.productos, query)
         adapter.set(items)
         val total = copia.productos.size
+        val llego = copia.hash.isNotEmpty() || copia.productos.isNotEmpty()
         count.text = when {
-            copia.vacia -> "SIN PRODUCTOS"
+            copia.productos.isEmpty() -> "SIN PRODUCTOS"
             query.isEmpty() -> if (total == 1) "1 PRODUCTO" else "$total PRODUCTOS"
             else -> "${items.size} DE $total"
         }
@@ -171,10 +172,15 @@ class CatalogoActivity : Activity() {
         }
         val retry = emptyBox.tag as View
         when {
-            copia.vacia -> {
+            !llego -> {
                 emptyBox.visibility = View.VISIBLE
-                emptyText.text = "AÚN NO LLEGA EL CATÁLOGO. ABRE CORNUCOPIA EN EL TELÉFONO (1.29 O MÁS NUEVA)."
+                emptyText.text = "AÚN NO LLEGA EL CATÁLOGO. ABRE CORNUCOPIA EN EL TELÉFONO (1.30 O MÁS NUEVA)."
                 retry.visibility = View.VISIBLE
+            }
+            copia.productos.isEmpty() -> {
+                emptyBox.visibility = View.VISIBLE
+                emptyText.text = "EL CATÁLOGO ESTÁ VACÍO. LOS PRODUCTOS SE AGREGAN EN EL TELÉFONO."
+                retry.visibility = View.GONE
             }
             items.isEmpty() -> {
                 emptyBox.visibility = View.VISIBLE

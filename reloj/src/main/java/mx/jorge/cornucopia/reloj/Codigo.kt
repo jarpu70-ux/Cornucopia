@@ -16,12 +16,12 @@ object Codigo {
     fun kind(name: String): BarcodeKind = runCatching { BarcodeKind.valueOf(name) }.getOrDefault(BarcodeKind.CODE128)
 
     /** Mismo dibujo que el PNG de Cornucopia, reducido a [maxWidthPx]. */
-    fun label(kind: BarcodeKind, payload: String, maxWidthPx: Int): Bitmap {
+    fun label(kind: BarcodeKind, payload: String, maxWidthPx: Int, text: String? = null): Bitmap {
         val full = if (kind == BarcodeKind.EAN13) {
             Ean13Codec.validate(payload)
             Ean13Renderer.render(payload)
         } else {
-            ZxingBarcodeRenderer.render(kind, payload)
+            ZxingBarcodeRenderer.render(kind, payload, if (text == payload) null else text)
         }
         if (maxWidthPx <= 0 || full.width <= maxWidthPx) return full
         val scaled = Bitmap.createScaledBitmap(full, maxWidthPx, maxOf(1, full.height * maxWidthPx / full.width), true)
@@ -53,7 +53,8 @@ object Codigo {
      * Código para un lector: cada módulo mide un número entero de puntos (barras nítidas),
      * con margen blanco a los lados y los números abajo.
      */
-    fun scan(kind: BarcodeKind, payload: String, maxWidthPx: Int, barHeightPx: Int, textPx: Float): Bitmap {
+    fun scan(kind: BarcodeKind, payload: String, maxWidthPx: Int, barHeightPx: Int, textPx: Float,
+             text: String? = null): Bitmap {
         val bars = modules(kind, payload)
         val quiet = 10
         val module = maxOf(1, maxWidthPx / (bars.size + quiet * 2))
@@ -68,14 +69,14 @@ object Codigo {
             val x = (quiet + i) * module
             canvas.drawRect(x.toFloat(), 0f, (x + module).toFloat(), barHeightPx.toFloat(), ink)
         }
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = textPx
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             letterSpacing = 0.12f
         }
-        canvas.drawText(display(kind, payload), width / 2f, barHeightPx + textGap + textPx, text)
+        canvas.drawText(text ?: display(kind, payload), width / 2f, barHeightPx + textGap + textPx, paint)
         return out
     }
 

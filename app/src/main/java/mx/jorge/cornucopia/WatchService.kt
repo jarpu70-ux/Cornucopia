@@ -9,6 +9,10 @@ class WatchService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
             WatchLink.PATH_SYNC -> runCatching { WatchLink.pushAllNow(applicationContext) }
+            WatchLink.PATH_SAVE -> {
+                val order = WatchPrinter.Order.fromMessage(event.sourceNodeId, event.path, event.data) ?: return
+                WatchPrinter.saveFields(applicationContext, order)
+            }
             WatchLink.PATH_PRINT, WatchLink.PATH_REPEAT -> {
                 val order = WatchPrinter.Order.fromMessage(event.sourceNodeId, event.path, event.data) ?: return
                 WatchPrinter.handle(applicationContext, order)

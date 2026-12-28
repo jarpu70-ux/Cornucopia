@@ -34,6 +34,8 @@ object WatchLink {
     const val PATH_REPEAT = "/cornucopia/repetir"
     const val PATH_SYNC = "/cornucopia/sincronizar"
     const val PATH_STATUS = "/cornucopia/estado"
+    /** 1.30: el reloj cambió campos de un producto T. */
+    const val PATH_SAVE = "/cornucopia/guardar"
 
     /** Lado mayor de las miniaturas que viajan al reloj. */
     const val THUMB_PX = 160
@@ -176,6 +178,10 @@ object WatchLink {
         }
         val root = JSONObject().put("formato", 1).put("productos", products)
             .put("impresora", PrintSettings.printer(context).name)
+            .put("secciones", sections(CatalogStore(context)))
+            .put("sugerida", JSONObject()
+                .put("CODE128", Recipes.suggestedDensity(context, true))
+                .put("EAN", Recipes.suggestedDensity(context, false)))
         digest.update(root.toString().toByteArray(Charsets.UTF_8))
         val hash = digest.digest().joinToString("") { "%02x".format(it) }
         root.put("hash", hash)
@@ -195,6 +201,44 @@ object WatchLink {
             }
         }
         return Package(out.toByteArray(), hash, items.size, photoCount)
+    }
+
+    /** 1.30: productos de T1, T1.2, T1.3, T2 y T3 con las mismas llaves que el respaldo. */
+    @JvmStatic
+    fun sections(store: CatalogStore): JSONObject {
+        fun t1(items: List<CatalogStore.T1Item>) = JSONArray().apply {
+            for (i in items) put(JSONObject().put("id", i.id).put("name", i.name).put("code", i.code)
+                .put("price", i.price).put("weight", i.weight))
+        }
+        val t12 = JSONArray().apply {
+            for (i in store.t12) put(JSONObject().put("id", i.id).put("name", i.name).put("first", i.first)
+                .put("second", i.second).put("third", i.third).put("measure", i.measure).put("suffix", i.suffix))
+        }
+        val t2 = JSONArray().apply {
+            for (i in store.t2) put(JSONObject().put("id", i.id).put("name", i.name).put("productCode", i.productCode)
+                .put("quantity", i.quantity).put("unitPrice", i.unitPrice))
+        }
+        val t3 = JSONArray().apply {
+            for (i in store.t3) put(JSONObject().put("id", i.id).put("name", i.name).put("code", i.code)
+                .put("price", i.price).put("weight", i.weight))
+        }
+        return JSONObject().put("T1", t1(store.t1)).put("T1.2", t12).put("T1.3", t1(store.t13))
+            .put("T2", t2).put("T3", t3)
+    }
+
+    private var catalogListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    /**
+     * 1.30: cualquier cambio en el catálogo del teléfono (T1…T3, Catálogo, papelera) llega
+     * al reloj. Android guarda el escucha con referencia débil: se conserva aquí.
+     */
+    @JvmStatic
+    fun listenCatalog(context: Context) {
+        if (catalogListener != null) return
+        val app = context.applicationContext
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> catalogChanged(app) }
+        catalogListener = listener
+        app.getSharedPreferences("cod_catalog_v1", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener)
     }
 
     /** Mismo nombre de archivo que usa el reloj para buscar la foto. */
@@ -232,6 +276,7 @@ object WatchLink {
             values["nombre"] = last.name
             values["codigo"] = last.displayCode
             values["copias"] = last.densities.size
+            values["densidades"] = last.densities.joinToString(",")
             labelPng(context, last)?.let { values["etiqueta"] = it }
         }
         sender.putData(context, PATH_LAST, values)

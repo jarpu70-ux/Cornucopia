@@ -21,7 +21,7 @@
             android:value="false" />
 
         <activity
-            android:name=".CatalogoActivity"
+            android:name=".InicioActivity"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -29,6 +29,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- El mosaico abre el Catálogo directo. -->
+        <activity
+            android:name=".CatalogoActivity"
+            android:exported="true" />
+        <activity
+            android:name=".SeccionActivity"
+            android:exported="false" />
+        <activity
+            android:name=".FichaTActivity"
+            android:exported="false" />
+        <activity
+            android:name=".TecladoActivity"
+            android:exported="false" />
         <activity
             android:name=".FichaActivity"
             android:exported="false" />
@@ -46,6 +59,14 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/cornucopia"
+                    android:scheme="wear" />
+            </intent-filter>
+            <!-- 1.1: el teléfono confirma los cambios de campos T. -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
                 <data
                     android:host="*"
                     android:pathPrefix="/cornucopia"

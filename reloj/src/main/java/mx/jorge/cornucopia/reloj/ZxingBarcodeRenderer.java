@@ -25,6 +25,11 @@ public final class ZxingBarcodeRenderer {
     private ZxingBarcodeRenderer() {}
 
     public static Bitmap render(BarcodeKind kind, String payload) throws Exception {
+        return render(kind, payload, null);
+    }
+
+    /** @param text texto bajo las barras (T1.2 lleva el sufijo fuera de las barras); null = el de las barras. */
+    public static Bitmap render(BarcodeKind kind, String payload, String text) throws Exception {
         BarcodeFormat format;
         int width;
         switch (kind) {
@@ -50,7 +55,7 @@ public final class ZxingBarcodeRenderer {
             if (matrix.get(x, 0)) canvas.drawRect(x, BAR_TOP, x + 1, BAR_TOP + BAR_HEIGHT, bars);
         }
 
-        CodgTextRenderer.draw(canvas, formatText(kind, payload), width / 2f, TEXT_BASELINE,
+        CodgTextRenderer.draw(canvas, text != null ? text : formatText(kind, payload), width / 2f, TEXT_BASELINE,
                 TEXT_SIZE, TEXT_CELL_WIDTH, true);
         return bitmap;
     }

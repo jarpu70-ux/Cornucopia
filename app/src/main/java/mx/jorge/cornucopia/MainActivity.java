@@ -150,6 +150,8 @@ public final class MainActivity extends Activity {
         // Al volver (por ejemplo de CALIBRACIÓN) el estado pudo cambiar.
         if (currentBackAction == null) showHome();
         // 1.29: si hay reloj, que tenga el Catálogo al día (solo se manda si cambió).
+        // 1.30: también las secciones T; cada cambio en el catálogo se manda solo.
+        WatchLink.listenCatalog(this);
         WatchLink.catalogChanged(this);
         maybeAskBackgroundForWatch();
     }

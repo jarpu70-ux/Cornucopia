@@ -28,6 +28,8 @@ import org.json.JSONObject
 class ImprimirActivity : Activity() {
     companion object {
         const val EXTRA_ID = "id"
+        /** 1.1: producto de una sección T ("T1", "T1.2", "T1.3", "T2", "T3"). */
+        const val EXTRA_SECCION = "seccion"
         /** "repetir" (lo manda el mosaico) = volver a imprimir la última etiqueta. */
         const val EXTRA_ACTION = "accion"
         const val ACTION_REPEAT = "repetir"
@@ -49,7 +51,12 @@ class ImprimirActivity : Activity() {
         private set
     private var repetir = false
     private var productId: String? = null
+    private var seccion: String? = null
     private var nombre = ""
+    /** Densidades de cada etiqueta: [1], [2] o [1, 2] (D1 & 2 = dos etiquetas por copia). */
+    var patron = intArrayOf(1)
+        private set
+    private var sugerida = 1
     private var stopListening: () -> Unit = {}
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable { showResult(false, NO_REPLY, null) }
@@ -60,20 +67,63 @@ class ImprimirActivity : Activity() {
         super.onCreate(savedInstanceState)
         repetir = intent.getStringExtra(EXTRA_ACTION) == ACTION_REPEAT
         productId = intent.getStringExtra(EXTRA_ID)
-        if (repetir) {
-            val last = Ultima.load(this)
-            nombre = last?.nombre?.ifBlank { last.codigo } ?: ""
-            copias = (last?.copias ?: 1).coerceIn(1, MAX_COPIES)
-        } else {
-            nombre = Catalogo.find(this, productId)?.let { Catalogo.nombre(it) } ?: ""
+        seccion = intent.getStringExtra(EXTRA_SECCION)
+        val copia = Catalogo.copia(this)
+        when {
+            repetir -> {
+                val last = Ultima.load(this)
+                nombre = last?.nombre?.ifBlank { last.codigo } ?: ""
+                val (p, n) = patronDe(last?.densidades.orEmpty(), last?.copias ?: 1)
+                patron = p
+                copias = n.coerceIn(1, MAX_COPIES)
+                sugerida = patron[0]
+            }
+            seccion != null -> {
+                val p = Catalogo.findT(this, seccion, productId)
+                nombre = p?.let { it.name.trim().ifEmpty { "SIN NOMBRE" }.uppercase() + " · " + it.seccion } ?: ""
+                val kind = p?.let { runCatching { Secciones.calcular(it).kind }.getOrNull() } ?: BarcodeKind.CODE128
+                sugerida = copia.sugerida(kind)
+                patron = intArrayOf(sugerida)
+            }
+            else -> {
+                val p = Catalogo.find(this, productId)
+                nombre = p?.let { Catalogo.nombre(it) } ?: ""
+                sugerida = copia.sugerida(Codigo.kind(p?.kind ?: "CODE128"))
+                patron = intArrayOf(sugerida)
+            }
         }
         copias = savedInstanceState?.getInt("copias", copias) ?: copias
+        savedInstanceState?.getIntArray("patron")?.let { if (it.isNotEmpty()) patron = it }
         showConfirm()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("copias", copias)
+        outState.putIntArray("patron", patron)
+    }
+
+    /** "1,2,1,2" → ([1, 2], 2 copias); "2,2,2" → ([2], 3); "" → ([1], [copias]). */
+    fun patronDe(densidades: String, copiasGuardadas: Int): Pair<IntArray, Int> {
+        val list = densidades.split(',').mapNotNull { it.trim().toIntOrNull()?.coerceIn(1, 2) }
+        if (list.isEmpty()) return intArrayOf(1) to copiasGuardadas
+        if (list.all { it == list[0] }) return intArrayOf(list[0]) to list.size
+        if (list.size % 2 == 0 && list.chunked(2).all { it == listOf(1, 2) }) return intArrayOf(1, 2) to list.size / 2
+        return intArrayOf(list[0]) to list.size
+    }
+
+    private var chips: List<Pair<IntArray, TextView>> = emptyList()
+
+    fun elegirPatron(value: IntArray) {
+        patron = value
+        for ((p, chip) in chips) pintarChip(chip, p.contentEquals(patron))
+    }
+
+    private fun pintarChip(chip: TextView, on: Boolean) {
+        chip.setTextColor(if (on) 0xFFFFFFFF.toInt() else Ui.TEXT)
+        chip.background = if (on) android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.INDIGO_LIGHT, Ui.INDIGO)
+        ).apply { cornerRadius = dp(16).toFloat() } else Ui.rounded(Ui.SECONDARY, dp(16).toFloat())
     }
 
     override fun onDestroy() {
@@ -119,11 +169,11 @@ class ImprimirActivity : Activity() {
             frame(content)
             return
         }
-        content.addView(Ui.text(this, if (repetir) "REPETIR" else "IMPRIMIR", 14f, Ui.LAV), Ui.wrap(dp(10)))
-        content.addView(Ui.text(this, nombre, 12f, Ui.TEXT, lines = 2).apply {
-            setPadding((side * 0.1f).toInt(), 0, (side * 0.1f).toInt(), 0)
-        }, Ui.wrap(dp(4)))
-        content.addView(Ui.text(this, "ETIQUETAS", 9f, Ui.MUTED, lines = 1), Ui.wrap(dp(11)))
+        content.addView(Ui.text(this, if (repetir) "REPETIR" else "IMPRIMIR", 13f, Ui.LAV), Ui.wrap(dp(4)))
+        content.addView(Ui.text(this, nombre, 11f, Ui.TEXT, lines = 1).apply {
+            setPadding((side * 0.12f).toInt(), 0, (side * 0.12f).toInt(), 0)
+        }, Ui.wrap(dp(2)))
+        content.addView(Ui.text(this, "ETIQUETAS", 8f, Ui.MUTED, lines = 1), Ui.wrap(dp(6)))
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -133,16 +183,39 @@ class ImprimirActivity : Activity() {
         val plus = roundButton("+") { changeCopies(+1) }.apply { contentDescription = "MÁS" }
         val count = Ui.text(this, copias.toString(), 28f, Ui.TEXT, lines = 1)
         countView = count
-        row.addView(minus, LinearLayout.LayoutParams(dp(34), dp(34)))
-        row.addView(count, LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT))
-        row.addView(plus, LinearLayout.LayoutParams(dp(34), dp(34)))
-        content.addView(row, Ui.wrap(dp(4)))
+        row.addView(minus, LinearLayout.LayoutParams(dp(30), dp(30)))
+        row.addView(count, LinearLayout.LayoutParams(dp(50), LinearLayout.LayoutParams.WRAP_CONTENT))
+        row.addView(plus, LinearLayout.LayoutParams(dp(30), dp(30)))
+        content.addView(row, Ui.wrap(dp(2)))
+
+        // 1.1: densidad, como los botones D1, D2 y D1 & 2 del teléfono.
+        content.addView(Ui.text(this, "DENSIDAD", 8f, Ui.MUTED, lines = 1), Ui.wrap(dp(6)))
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val opciones = listOf(intArrayOf(1) to "D1", intArrayOf(2) to "D2", intArrayOf(1, 2) to "D1 & 2")
+        chips = opciones.map { (p, label) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 10.5f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                contentDescription = "DENSIDAD $label"
+                setOnClickListener { elegirPatron(p) }
+            }
+            chipRow.addView(chip, LinearLayout.LayoutParams(if (p.size == 2) dp(50) else dp(40), dp(24)).apply {
+                marginStart = dp(3); marginEnd = dp(3)
+            })
+            p to chip
+        }
+        elegirPatron(patron)
+        content.addView(chipRow, Ui.wrap(dp(3)))
 
         val printer = Ultima.impresora(this).ifEmpty { "IMPRESORA" }
-        content.addView(Ui.text(this, "$printer · DESDE TU TELÉFONO", 8.5f, Ui.MUTED, lines = 1), Ui.wrap(dp(8)))
-        val print = Ui.button(this, "IMPRIMIR")
+        val nota = if (repetir) "COMO LA ÚLTIMA · $printer" else "SUGERIDA D$sugerida · $printer"
+        content.addView(Ui.text(this, nota, 7.5f, Ui.MUTED, lines = 1), Ui.wrap(dp(4)))
+        val print = Ui.button(this, "IMPRIMIR", sizeSp = 13f)
         print.setOnClickListener { send() }
-        content.addView(print, Ui.widthPx(this, (side * 0.48f).toInt(), dp(8)))
+        content.addView(print, Ui.widthPx(this, (side * 0.46f).toInt(), dp(6)))
 
         val root = frame(content)
         // El bisel cambia el número de etiquetas.
@@ -204,7 +277,7 @@ class ImprimirActivity : Activity() {
             topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL
         })
         if (ok) {
-            val n = estado?.impresas?.takeIf { it > 0 } ?: copias
+            val n = estado?.impresas?.takeIf { it > 0 } ?: (copias * patron.size)
             content.addView(Ui.text(this, "IMPRESO", 16f, Ui.TEXT, lines = 1), Ui.wrap(dp(9)))
             content.addView(Ui.text(this, nombre + " · " + (if (n == 1) "1 ETIQUETA" else "$n ETIQUETAS"),
                 9.5f, Ui.MUTED, lines = 2).apply { setPadding(dp(24), 0, dp(24), 0) }, Ui.wrap(dp(5)))
@@ -245,7 +318,14 @@ class ImprimirActivity : Activity() {
         stopListening()
         stopListening = Enlace.escuchar(this) { onEstado(it) }
         val orden = JSONObject().put("pedido", pedido).put("copias", copias)
+            .put("densidades", org.json.JSONArray().apply { patron.forEach { put(it) } })
         if (!repetir) orden.put("id", productId)
+        val s = seccion
+        if (!repetir && s != null) {
+            orden.put("seccion", s)
+            // Los campos tal como se ven en el reloj (con los cambios que aún no confirma el teléfono).
+            Catalogo.findT(this, s, productId)?.let { orden.put("campos", JSONObject(it.campos as Map<*, *>)) }
+        }
         Enlace.enviarOrden(this, if (repetir) Enlace.PATH_REPEAT else Enlace.PATH_PRINT, orden) { error ->
             if (fase != Fase.IMPRIMIENDO) return@enviarOrden
             if (error != null) showResult(false, error, null)
