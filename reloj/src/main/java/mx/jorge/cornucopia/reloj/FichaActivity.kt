@@ -49,23 +49,23 @@ class FichaActivity : Activity() {
         }
         val side = Ui.screenPx(this)
         val content = Ui.column(this).apply {
-            setPadding((side * 0.12f).toInt(), dp(8), (side * 0.12f).toInt(), (side * 0.2f).toInt())
+            setPadding((side * 0.12f).toInt(), dp(5), (side * 0.12f).toInt(), (side * 0.2f).toInt())
         }
         content.addView(Ui.clock(this))
 
         Catalogo.foto(this, p)?.let { photo ->
-            val size = (side * 0.27f).toInt()
+            val size = (side * 0.23f).toInt()
             val image = ImageView(this).apply {
                 setImageBitmap(Ui.roundedBitmap(photo, size, dp(12).toFloat()))
                 contentDescription = "FOTO DEL PRODUCTO"
             }
-            content.addView(image, Ui.widthPx(this, size, dp(6)))
+            content.addView(image, Ui.widthPx(this, size, dp(3)))
         }
 
-        content.addView(Ui.text(this, Catalogo.nombre(p), 13.5f, Ui.TEXT, lines = 2), Ui.wrap(dp(7)))
-        content.addView(Ui.text(this, Catalogo.detalles(p), 10.5f, Ui.MUTED, bold = false, lines = 1), Ui.wrap(dp(3)))
+        content.addView(Ui.text(this, Catalogo.nombre(p), 13.5f, Ui.TEXT, lines = 2), Ui.wrap(dp(5)))
+        content.addView(Ui.text(this, Catalogo.detalles(p), 10.5f, Ui.MUTED, bold = false, lines = 1), Ui.wrap(dp(2)))
 
-        val labelWidth = (side * 0.64f).toInt()
+        val labelWidth = (side * 0.6f).toInt()
         val card = FrameLayout(this).apply {
             background = Ui.rounded(Color.WHITE, dp(10).toFloat())
             setPadding(dp(5), dp(6), dp(5), dp(4))
@@ -84,13 +84,13 @@ class FichaActivity : Activity() {
         } else {
             card.addView(Ui.text(this, "NO SE PUDO DIBUJAR EL CÓDIGO\n" + p.payload, 10f, Color.DKGRAY, lines = 3))
         }
-        content.addView(card, Ui.widthPx(this, labelWidth, dp(9)))
+        content.addView(card, Ui.widthPx(this, labelWidth, dp(6)))
 
         val print = Ui.button(this, "IMPRIMIR")
         print.setOnClickListener {
             startActivity(Intent(this, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, p.id))
         }
-        content.addView(print, Ui.widthPx(this, (side * 0.5f).toInt(), dp(10)))
+        content.addView(print, Ui.widthPx(this, (side * 0.48f).toInt(), dp(7)))
 
         val y = scroll.scrollY
         scroll.removeAllViews()

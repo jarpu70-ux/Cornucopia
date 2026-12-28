@@ -51,7 +51,7 @@ class CatalogoActivity : Activity() {
         val side = Ui.screenPx(this)
 
         list = RotaryListView(this).apply {
-            val h = (side * 0.06f).toInt()
+            val h = (side * 0.1f).toInt()
             setPadding(h, 0, h, (side * 0.16f).toInt())
         }
 
