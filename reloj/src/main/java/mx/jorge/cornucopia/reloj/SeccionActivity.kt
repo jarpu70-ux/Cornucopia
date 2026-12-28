@@ -148,7 +148,7 @@ class SeccionActivity : Activity() {
             val p = items[position]
             val name = p.name.trim().ifEmpty { "SIN NOMBRE" }.uppercase()
             val detail = Secciones.resumen(p) + if (p.pendiente) " · POR CONFIRMAR" else ""
-            val row = (convertView as? FrameLayout) ?: Ui.fila(this@SeccionActivity, circle, name, detail).apply {
+            val row = (convertView as? FrameLayout) ?: Ui.fila(this@SeccionActivity, circle, name, detail, detalleLineas = 2).apply {
                 layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, AbsListView.LayoutParams.WRAP_CONTENT)
             }
             (row.findViewWithTag<TextView>("nombre"))?.text = name

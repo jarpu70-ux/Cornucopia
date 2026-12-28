@@ -172,7 +172,7 @@ object Ui {
     }
 
     /** Fila de lista (Inicio y secciones): círculo, nombre y detalle. */
-    fun fila(context: Context, imagen: Bitmap, nombre: String, detalle: String): FrameLayout {
+    fun fila(context: Context, imagen: Bitmap, nombre: String, detalle: String, detalleLineas: Int = 1): FrameLayout {
         val root = FrameLayout(context)
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -184,7 +184,7 @@ object Ui {
             LinearLayout.LayoutParams(context.dp(38), context.dp(38)))
         val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(text(context, nombre, 12.5f, TEXT, bold = true, lines = 2).apply { gravity = Gravity.START; tag = "nombre" })
-        texts.addView(text(context, detalle, 10.5f, MUTED, bold = false, lines = 1).apply { gravity = Gravity.START; tag = "detalle" },
+        texts.addView(text(context, detalle, 10.5f, MUTED, bold = false, lines = detalleLineas).apply { gravity = Gravity.START; tag = "detalle" },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = context.dp(2) })
         card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
