@@ -71,6 +71,18 @@ class InicioActivity : Activity() {
                 }
                 content.addView(row, matchWidth(0))
             }
+            // 1.2: imprimir directo con la impresora o siempre por el teléfono.
+            val directo = Directo.activo(this)
+            val toggle = Ui.button(this, if (directo) "IMPRIMIR DIRECTO: SÍ" else "IMPRIMIR DIRECTO: NO",
+                primary = directo, sizeSp = 11f)
+            toggle.contentDescription = toggle.text
+            toggle.setOnClickListener {
+                Directo.setActivo(this, !Directo.activo(this))
+                build()
+            }
+            content.addView(toggle, Ui.wrap(dp(10)))
+            content.addView(Ui.text(this, if (directo) "SI NO ENCUENTRA LA IMPRESORA, USA EL TELÉFONO"
+                else "TODO SE IMPRIME POR EL TELÉFONO", 8f, Ui.MUTED, lines = 2), Ui.wrap(dp(4)))
             val pendientes = Catalogo.pendientesPorMandar(this).size
             if (pendientes > 0) {
                 content.addView(Ui.text(this, if (pendientes == 1) "1 CAMBIO POR CONFIRMAR EN EL TELÉFONO"

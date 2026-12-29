@@ -197,6 +197,30 @@ object WatchPrinter {
             PrintLog.Request(item.name, item.payload, item.payload, kind, false, densities))
     }
 
+    /**
+     * 1.31: el reloj imprimió directo con la impresora. Se guarda en el teléfono como si se
+     * hubiera impreso aquí: campos T, registro de impresiones, última etiqueta y widget.
+     */
+    @JvmStatic
+    fun recordFromWatch(context: Context, order: Order, printed: Int) {
+        WatchLink.markWatchSeen(context)
+        val resolved = runCatching { resolve(context, order, save = true) }.getOrNull() ?: return
+        val count = printed.coerceIn(0, resolved.densities.size)
+        if (count > 0) {
+            val printer = DirectPrinter(context)
+            try {
+                for (i in 0 until count) {
+                    PrintLog.recordPrinted(context, resolved.request, printer.params(resolved.spec, i + 1, resolved.densities[i]))
+                }
+            } finally {
+                printer.release()
+            }
+        }
+        PrintLog.setLastRequest(context, resolved.request)
+        CornucopiaWidget.updateAll(context)
+        WatchLink.lastChanged(context)
+    }
+
     /** 1.30: el reloj cambió campos de un producto T (sin imprimir). Se guardan y se avisa. */
     @JvmStatic
     fun saveFields(context: Context, order: Order) {

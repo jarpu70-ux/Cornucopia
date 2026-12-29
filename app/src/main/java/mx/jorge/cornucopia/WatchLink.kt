@@ -36,6 +36,13 @@ object WatchLink {
     const val PATH_STATUS = "/cornucopia/estado"
     /** 1.30: el reloj cambió campos de un producto T. */
     const val PATH_SAVE = "/cornucopia/guardar"
+    /** 1.31: impresora, recetas y rollo, para que el reloj imprima directo igual que aquí. */
+    const val PATH_SETTINGS = "/cornucopia/ajustes"
+    /** 1.31: el reloj imprimió directo; el teléfono lo anota en su registro. */
+    const val PATH_PRINTED = "/cornucopia/impreso"
+    /** Preferencias del motor de impresión que se copian tal cual al reloj. */
+    @JvmField
+    val SETTINGS_PREFS = listOf("cornucopia_print", "cornucopia_recipes", "cornucopia_rolls", "cornucopia_printer_status")
 
     /** Lado mayor de las miniaturas que viajan al reloj. */
     const val THUMB_PX = 160
@@ -113,8 +120,10 @@ object WatchLink {
         val app = context.applicationContext
         synchronized(this) {
             pendingCatalog?.cancel(false)
-            pendingCatalog = dataExecutor.schedule({ runCatching { pushCatalog(app, false) } },
-                DEBOUNCE_MS, TimeUnit.MILLISECONDS)
+            pendingCatalog = dataExecutor.schedule({
+                runCatching { pushCatalog(app, false) }
+                runCatching { pushSettings(app, false) }
+            }, DEBOUNCE_MS, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -123,7 +132,11 @@ object WatchLink {
     fun lastChanged(context: Context) {
         if (!watchSeen(context)) return
         val app = context.applicationContext
-        dataExecutor.execute { runCatching { pushLast(app) } }
+        dataExecutor.execute {
+            runCatching { pushLast(app) }
+            // El rollo y las etiquetas restantes cambiaron al imprimir.
+            runCatching { pushSettings(app, false) }
+        }
     }
 
     /** El reloj pidió todo (abrió su app). Bloquea: se llama desde el servicio del reloj. */
@@ -133,6 +146,7 @@ object WatchLink {
         val app = context.applicationContext
         dataExecutor.submit {
             runCatching { pushCatalog(app, true) }
+            runCatching { pushSettings(app, true) }
             runCatching { pushLast(app) }
         }.get(90, TimeUnit.SECONDS)
     }
@@ -263,6 +277,43 @@ object WatchLink {
         return bytes
     }
 
+    // ------------------------------------------------------------------ ajustes de impresión
+
+    /** {preferencias: {llave: {"t": tipo, "v": valor}}} de [SETTINGS_PREFS]. */
+    @JvmStatic
+    fun settingsJson(context: Context): JSONObject {
+        val root = JSONObject()
+        for (name in SETTINGS_PREFS) {
+            val o = JSONObject()
+            val all = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE).all
+            for (key in all.keys.sorted()) {
+                val e = when (val v = all[key]) {
+                    is String -> JSONObject().put("t", "s").put("v", v)
+                    is Int -> JSONObject().put("t", "i").put("v", v)
+                    is Long -> JSONObject().put("t", "l").put("v", v)
+                    is Float -> JSONObject().put("t", "f").put("v", v.toDouble())
+                    is Boolean -> JSONObject().put("t", "b").put("v", v)
+                    is Set<*> -> JSONObject().put("t", "set").put("v", JSONArray(v.map { it.toString() }.sorted()))
+                    else -> null
+                }
+                if (e != null) o.put(key, e)
+            }
+            root.put(name, o)
+        }
+        return root
+    }
+
+    /** Manda los ajustes si cambiaron desde el último envío ([force] = siempre). */
+    @JvmStatic
+    fun pushSettings(context: Context, force: Boolean) {
+        val json = settingsJson(context).toString()
+        val hash = MessageDigest.getInstance("SHA-1").digest(json.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        if (!force && hash == prefs(context).getString("hash_ajustes", null)) return
+        sender.putData(context, PATH_SETTINGS, mapOf("ajustes" to json, "hash" to hash, "hora" to System.currentTimeMillis()))
+        prefs(context).edit().putString("hash_ajustes", hash).apply()
+    }
+
     // ------------------------------------------------------------------ última etiqueta
 
     @JvmStatic
@@ -277,6 +328,11 @@ object WatchLink {
             values["codigo"] = last.displayCode
             values["copias"] = last.densities.size
             values["densidades"] = last.densities.joinToString(",")
+            // 1.31: para que REPETIR pueda imprimir directo desde el reloj.
+            values["payload"] = last.payload
+            values["tipo"] = last.kind.name
+            values["banderas"] = (if (last.t12) "t12," else "") + (if (last.original) "original," else "") +
+                (if (last.startB) "startB," else "")
             labelPng(context, last)?.let { values["etiqueta"] = it }
         }
         sender.putData(context, PATH_LAST, values)

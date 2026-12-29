@@ -31,6 +31,10 @@ object Enlace {
     const val PATH_STATUS = "/cornucopia/estado"
     /** 1.1: cambios de campos de un producto T (el teléfono los guarda). */
     const val PATH_SAVE = "/cornucopia/guardar"
+    /** 1.2: impresora, recetas y rollo del teléfono (para imprimir directo). */
+    const val PATH_SETTINGS = "/cornucopia/ajustes"
+    /** 1.2: el reloj imprimió directo; el teléfono lo anota. */
+    const val PATH_PRINTED = "/cornucopia/impreso"
     const val PHONE_CAPABILITY = "cornucopia_telefono"
 
     const val NO_PHONE = "NO ENCUENTRO EL TELÉFONO. REVISA QUE ESTÉ CERCA, CON BLUETOOTH Y CON CORNUCOPIA 1.29 O MÁS NUEVA."
@@ -158,6 +162,18 @@ object Enlace {
         }
     }
 
+    /** 1.2: avisa al teléfono de una impresión directa (si no está cerca, solo se pierde el registro). */
+    fun avisarImpreso(context: Context, orden: JSONObject, impresas: Int) {
+        val app = context.applicationContext
+        val body = JSONObject(orden.toString()).put("impresas", impresas)
+        executor.execute {
+            runCatching {
+                val nodo = transporte.telefono(app) ?: return@runCatching
+                transporte.enviar(app, nodo, PATH_PRINTED, body.toString().toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
     fun escuchar(context: Context, alRecibir: (Estado) -> Unit): () -> Unit = runCatching {
         transporte.escuchar(context.applicationContext) { path, data ->
             if (path == PATH_STATUS) Estado.parse(data)?.let { estado -> main.post { alRecibir(estado) } }
@@ -177,6 +193,9 @@ object Datos {
         when (path) {
             Enlace.PATH_CATALOG -> catalogo(context, map)
             Enlace.PATH_LAST -> ultima(context, map)
+            Enlace.PATH_SETTINGS -> map.getString("ajustes", "").takeIf { it.isNotEmpty() }?.let {
+                Directo.aplicarAjustes(context, it)
+            }
         }
     }
 
@@ -194,7 +213,8 @@ object Datos {
         val png = map.getAsset("etiqueta")?.let { runCatching { leerAsset(context, it) }.getOrNull() }
         Ultima.save(context, Ultima.Info(map.getString("nombre", ""), map.getString("codigo", ""),
             map.getInt("copias", 1), map.getString("impresora", ""), map.getInt("quedan", -1), hora,
-            map.getString("densidades", "")), png)
+            map.getString("densidades", ""), map.getString("payload", ""), map.getString("tipo", ""),
+            map.getString("banderas", "")), png)
         actualizarMosaico(context)
     }
 

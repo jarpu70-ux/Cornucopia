@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -39,6 +40,7 @@ class ImprimirActivity : Activity() {
         /** Sin noticias a media impresión. */
         const val STALL_MS = 120_000L
         const val NO_REPLY = "EL TELÉFONO NO RESPONDIÓ. ABRE CORNUCOPIA EN EL TELÉFONO Y VUELVE A INTENTAR."
+        const val REQUEST_BLUETOOTH = 7
     }
 
     enum class Fase { CONFIRMAR, IMPRIMIENDO, LISTO, ERROR }
@@ -211,7 +213,8 @@ class ImprimirActivity : Activity() {
         content.addView(chipRow, Ui.wrap(dp(3)))
 
         val printer = Ultima.impresora(this).ifEmpty { "IMPRESORA" }
-        val nota = if (repetir) "COMO LA ÚLTIMA · $printer" else "SUGERIDA D$sugerida · $printer"
+        val via = (if (Directo.activo(this) && Directo.listo(this)) "DIRECTO" else "POR TELÉFONO") + " · $printer"
+        val nota = if (repetir) "COMO LA ÚLTIMA · $via" else "SUGERIDA D$sugerida · $via"
         content.addView(Ui.text(this, nota, 7.5f, Ui.MUTED, lines = 1), Ui.wrap(dp(4)))
         val print = Ui.button(this, "IMPRIMIR", sizeSp = 13f)
         print.setOnClickListener { send() }
@@ -311,12 +314,8 @@ class ImprimirActivity : Activity() {
 
     // ------------------------------------------------------------------ orden
 
-    private fun send() {
-        Ui.keepScreenOn(this)
-        pedido = Enlace.nuevoPedido()
-        showProgress("ENVIANDO AL TELÉFONO…")
-        stopListening()
-        stopListening = Enlace.escuchar(this) { onEstado(it) }
+    /** La orden tal como la recibe el teléfono (también para anotar una impresión directa). */
+    private fun orden(): JSONObject {
         val orden = JSONObject().put("pedido", pedido).put("copias", copias)
             .put("densidades", org.json.JSONArray().apply { patron.forEach { put(it) } })
         if (!repetir) orden.put("id", productId)
@@ -326,7 +325,81 @@ class ImprimirActivity : Activity() {
             // Los campos tal como se ven en el reloj (con los cambios que aún no confirma el teléfono).
             Catalogo.findT(this, s, productId)?.let { orden.put("campos", JSONObject(it.campos as Map<*, *>)) }
         }
-        Enlace.enviarOrden(this, if (repetir) Enlace.PATH_REPEAT else Enlace.PATH_PRINT, orden) { error ->
+        return orden
+    }
+
+    /** 1.2: lo que se imprimiría directo; null = solo se puede por el teléfono. */
+    private fun trabajo(): Directo.Trabajo? = runCatching {
+        when {
+            repetir -> Ultima.load(this)?.let { Directo.repetir(it, patron, copias) }
+            seccion != null -> Catalogo.findT(this, seccion, productId)?.let { Directo.seccion(it, patron, copias) }
+            else -> Catalogo.find(this, productId)?.let { Directo.catalogo(it, patron, copias) }
+        }
+    }.getOrNull()
+
+    private fun send() {
+        Ui.keepScreenOn(this)
+        pedido = Enlace.nuevoPedido()
+        val directo = Directo.activo(this) && Directo.listo(this)
+        if (directo && !Directo.tienePermisos(this)) {
+            requestPermissions(Directo.PERMISOS, REQUEST_BLUETOOTH)
+            return
+        }
+        val t = if (directo) trabajo() else null
+        if (t != null) imprimirDirecto(t) else enviarAlTelefono("ENVIANDO AL TELÉFONO…")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+        val t = if (Directo.tienePermisos(this)) trabajo() else null
+        if (t != null) imprimirDirecto(t)
+        else enviarAlTelefono("SIN PERMISO DE BLUETOOTH · POR EL TELÉFONO…")
+    }
+
+    /** 1.2: con la impresora, desde el reloj. Si no la encuentra, por el teléfono. */
+    private fun imprimirDirecto(t: Directo.Trabajo) {
+        showProgress("BUSCANDO LA IMPRESORA…")
+        val app = applicationContext
+        val orden = orden()
+        Directo.scope.launch {
+            val r = Directo.imprimir(app, t) { msg -> if (!isDestroyed) statusView?.text = msg }
+            if (r.error == null) {
+                // El mosaico del reloj y el registro del teléfono.
+                guardarUltima(app, t)
+                Enlace.avisarImpreso(app, orden, r.impresas)
+            }
+            if (isDestroyed || fase != Fase.IMPRIMIENDO) return@launch
+            when {
+                r.error == null -> showResult(true, "", Enlace.Estado(pedido, "listo", t.nombre, r.impresas, r.total,
+                    Directo.impresora(app), Directo.quedan(app)))
+                r.porTelefono -> enviarAlTelefono("NO LA ENCONTRÉ DIRECTO · POR EL TELÉFONO…")
+                else -> showResult(false, r.mensaje, Enlace.Estado(pedido, "error", r.mensaje, r.impresas, r.total, "", -1))
+            }
+        }
+    }
+
+    private fun guardarUltima(context: Context, t: Directo.Trabajo) {
+        val png = runCatching {
+            val label = Codigo.label(t.kind, t.payload, 420, t.display)
+            java.io.ByteArrayOutputStream().also { label.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                .toByteArray()
+        }.getOrNull()
+        val previa = if (repetir) Ultima.load(context) else null
+        val banderas = previa?.banderas ?: ((if (seccion == "T1.2") "t12," else "") +
+            (if (seccion == "T1.3" || seccion == "T3") "original," else "") + (if (seccion == "T1") "startB," else ""))
+        Ultima.save(context, Ultima.Info(t.nombre, t.display, t.densidades.size, Directo.impresora(context),
+            Directo.quedan(context), System.currentTimeMillis(), t.densidades.joinToString(","), t.payload,
+            t.kind.name, banderas), png)
+        Datos.actualizarMosaico(context)
+    }
+
+    private fun enviarAlTelefono(mensaje: String) {
+        if (fase != Fase.IMPRIMIENDO) showProgress(mensaje) else statusView?.text = mensaje
+        stopListening()
+        stopListening = Enlace.escuchar(this) { onEstado(it) }
+        Enlace.enviarOrden(this, if (repetir) Enlace.PATH_REPEAT else Enlace.PATH_PRINT, orden()) { error ->
             if (fase != Fase.IMPRIMIENDO) return@enviarOrden
             if (error != null) showResult(false, error, null)
             else {

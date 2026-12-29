@@ -3,6 +3,24 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/**
+ * 1.2: el reloj imprime directo con el MISMO motor del teléfono (no una copia a mano):
+ * estos archivos de :app se copian aquí antes de compilar, con su paquete original.
+ * No dependen de nada más de la app (ni de sus recursos).
+ */
+val motorDir = layout.buildDirectory.dir("generated/motor")
+val copiarMotor = tasks.register<Sync>("copiarMotor") {
+    from(rootProject.file("app/src/main/java/mx/jorge/cornucopia")) {
+        include(
+            "PrinterLink.kt", "PrintSession.kt", "DirectLabels.java", "Recipes.kt", "PrintSettings.kt",
+            "PrinterProfile.kt", "PrinterStatusStore.kt", "LabelRenderer.kt", "Code128.kt",
+            "Code128Codec.java", "BarcodeKind.java", "Ean13Codec.java",
+        )
+    }
+    into(motorDir.map { it.dir("mx/jorge/cornucopia") })
+}
+tasks.named("preBuild") { dependsOn(copiarMotor) }
+
 android {
     namespace = "mx.jorge.cornucopia.reloj"
     compileSdk = 35
@@ -13,8 +31,8 @@ android {
         applicationId = "mx.jorge.cornucopia"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     signingConfigs {
@@ -29,6 +47,12 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir(motorDir.get().asFile)
         }
     }
 
@@ -57,6 +81,9 @@ android {
 }
 
 dependencies {
+    // 1.2: conexión Bluetooth con la NIIMBOT (el mismo controlador del teléfono).
+    implementation(project(":niimbot-driver"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
     implementation("com.google.zxing:core:3.5.4")
     // BUSCAR: la entrada del sistema del reloj (voz, teclado o escritura a mano).

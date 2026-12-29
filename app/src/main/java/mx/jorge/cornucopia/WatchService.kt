@@ -9,6 +9,13 @@ class WatchService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
             WatchLink.PATH_SYNC -> runCatching { WatchLink.pushAllNow(applicationContext) }
+            WatchLink.PATH_PRINTED -> {
+                val order = WatchPrinter.Order.fromMessage(event.sourceNodeId, event.path, event.data) ?: return
+                val printed = runCatching {
+                    org.json.JSONObject(String(event.data, Charsets.UTF_8)).optInt("impresas", 0)
+                }.getOrDefault(0)
+                WatchPrinter.recordFromWatch(applicationContext, order, printed)
+            }
             WatchLink.PATH_SAVE -> {
                 val order = WatchPrinter.Order.fromMessage(event.sourceNodeId, event.path, event.data) ?: return
                 WatchPrinter.saveFields(applicationContext, order)

@@ -276,6 +276,10 @@ object Ultima {
         val hora: Long,
         /** 1.1: densidad de cada etiqueta de la última impresión ("1,2,1,2"). */
         val densidades: String = "",
+        /** 1.2: lo necesario para REPETIR directo (teléfono 1.31 o más nuevo). */
+        val payload: String = "",
+        val tipo: String = "",
+        val banderas: String = "",
     ) {
         val hay: Boolean get() = codigo.isNotEmpty()
     }
@@ -289,14 +293,16 @@ object Ultima {
         return runCatching {
             val o = JSONObject(file.readText())
             Info(o.optString("nombre"), o.optString("codigo"), o.optInt("copias", 1).coerceAtLeast(1),
-                o.optString("impresora"), o.optInt("quedan", -1), o.optLong("hora"), o.optString("densidades"))
+                o.optString("impresora"), o.optInt("quedan", -1), o.optLong("hora"), o.optString("densidades"),
+                o.optString("payload"), o.optString("tipo"), o.optString("banderas"))
         }.getOrNull()
     }
 
     fun save(context: Context, info: Info, png: ByteArray?) {
         val o = JSONObject().put("nombre", info.nombre).put("codigo", info.codigo).put("copias", info.copias)
             .put("impresora", info.impresora).put("quedan", info.quedan).put("hora", info.hora)
-            .put("densidades", info.densidades)
+            .put("densidades", info.densidades).put("payload", info.payload).put("tipo", info.tipo)
+            .put("banderas", info.banderas)
         val image = imageFile(context)
         if (png != null && png.isNotEmpty()) image.writeBytes(png) else image.delete()
         json(context).writeText(o.toString())

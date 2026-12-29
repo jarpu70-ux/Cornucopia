@@ -76,6 +76,8 @@ class RelojTest {
     @Before
     fun setUp() {
         Catalogo.clearListeners()
+        // Las pruebas de 1.0/1.1 van por el teléfono; las de impresión directa lo prenden.
+        Directo.setActivo(ctx, false)
         Enlace.transporte = fake
         Catalogo.dir(ctx).deleteRecursively()
         File(ctx.filesDir, "pendientes.json").delete()
@@ -86,6 +88,7 @@ class RelojTest {
     @After
     fun tearDown() {
         Catalogo.clearListeners()
+        kotlinx.coroutines.runBlocking { mx.jorge.cornucopia.PrinterLink.closeNow() }
         Enlace.transporte = Enlace.PlayServices
     }
 
@@ -469,6 +472,137 @@ class RelojTest {
         assertEquals(1, seccion.list.adapter.count - seccion.list.headerViewsCount - seccion.list.footerViewsCount)
     }
 
+    // ------------------------------------------------------------------ 1.2: impresión directa
+
+    private val realFactory = mx.jorge.cornucopia.PrinterLink.transportFactory
+
+    private fun ajustesD11() {
+        Directo.aplicarAjustes(ctx, JSONObject().put("cornucopia_print", JSONObject()
+            .put("printer", JSONObject().put("t", "s").put("v", "D11_H")))
+            .put("cornucopia_recipes", JSONObject()).toString())
+    }
+
+    private fun directoConImpresora(fakePrinter: mx.jorge.cornucopia.FakeNiimbot?) {
+        Directo.setActivo(ctx, true)
+        ajustesD11()
+        shadowOf(ctx as android.app.Application).grantPermissions(*Directo.PERMISOS)
+        mx.jorge.cornucopia.PrinterLink.transportFactory = { _, _ ->
+            fakePrinter ?: throw com.muse.niimbot.NiimbotException("No NIIMBOT printer found nearby")
+        }
+    }
+
+    @Test
+    fun ajustesDelTelefono() {
+        assertFalse(Directo.listo(ctx))
+        ajustesD11()
+        assertTrue(Directo.listo(ctx))
+        assertEquals("D11_H", Directo.impresora(ctx))
+        val json = JSONObject().put("cornucopia_recipes", JSONObject()
+            .put("D11_H.50.CODE128.length", JSONObject().put("t", "f").put("v", 39.6))
+            .put("D11_H.50.CODE128.density", JSONObject().put("t", "i").put("v", 2)))
+        Directo.aplicarAjustes(ctx, json.toString())
+        val prefs = ctx.getSharedPreferences("cornucopia_recipes", Context.MODE_PRIVATE)
+        assertEquals(39.6f, prefs.getFloat("D11_H.50.CODE128.length", 0f), 0.0001f)
+        assertEquals(2, prefs.getInt("D11_H.50.CODE128.density", 0))
+    }
+
+    @Test
+    fun imprimeDirectoConLaImpresora() {
+        instalar()
+        val printer = mx.jorge.cornucopia.FakeNiimbot(mx.jorge.cornucopia.PrinterProfile.D11_H.modelId)
+        directoConImpresora(printer)
+        try {
+            val a = imprimir(Intent(ctx, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, "s3"))
+            a.elegirPatron(intArrayOf(1, 2))
+            a.clickText("IMPRIMIR")
+            waitUntil(60_000) { a.fase != ImprimirActivity.Fase.IMPRIMIENDO }
+            assertEquals(ImprimirActivity.Fase.LISTO, a.fase)
+            assertEquals(2, printer.pages.size)
+            assertEquals(listOf(1, 2), printer.pageDensities.toList())
+            // No pasó por el teléfono para imprimir; solo le avisa para su registro.
+            waitUntil { fake.enviados.any { it.second == Enlace.PATH_PRINTED } }
+            assertTrue(fake.enviados.none { it.second == Enlace.PATH_PRINT })
+            val aviso = JSONObject(fake.enviados.first { it.second == Enlace.PATH_PRINTED }.third)
+            assertEquals(2, aviso.getInt("impresas"))
+            assertEquals("s3", aviso.getString("id"))
+            // El mosaico ya tiene esta etiqueta para REPETIR directo.
+            val u = Ultima.load(ctx)!!
+            assertEquals("7501020000023", u.payload)
+            assertEquals("EAN13", u.tipo)
+            assertEquals("1,2", u.densidades)
+            assertNotNull(Ultima.image(ctx))
+        } finally {
+            mx.jorge.cornucopia.PrinterLink.transportFactory = realFactory
+        }
+    }
+
+    @Test
+    fun seccionTDirectoConSusBanderas() {
+        instalar()
+        val printer = mx.jorge.cornucopia.FakeNiimbot(mx.jorge.cornucopia.PrinterProfile.D11_H.modelId)
+        directoConImpresora(printer)
+        try {
+            val t = Directo.seccion(Catalogo.findT(ctx, "T1", "t1-1")!!, intArrayOf(1), 1)
+            assertEquals("2503538003200010251", t.payload)
+            assertTrue(t.spec.code128)
+            var r: Directo.Resultado? = null
+            val worker = Thread { r = kotlinx.coroutines.runBlocking { Directo.imprimir(ctx, t) { } } }
+            worker.start()
+            waitUntil(60_000) { !worker.isAlive }
+            assertEquals(1, r!!.impresas)
+            assertNull(r!!.error)
+            assertEquals(1, printer.pages.size)
+        } finally {
+            mx.jorge.cornucopia.PrinterLink.transportFactory = realFactory
+        }
+    }
+
+    @Test
+    fun sinImpresoraCercaLoMandaPorElTelefono() {
+        instalar()
+        directoConImpresora(null)
+        try {
+            val a = imprimir(Intent(ctx, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, "s3"))
+            a.clickText("IMPRIMIR")
+            waitUntil(60_000) { fake.enviados.any { it.second == Enlace.PATH_PRINT } }
+            assertEquals(ImprimirActivity.Fase.IMPRIMIENDO, a.fase)
+            fake.estado(a.pedido, "listo", "MEDIA CREMA LALA", 1, 1); idle()
+            assertEquals(ImprimirActivity.Fase.LISTO, a.fase)
+        } finally {
+            mx.jorge.cornucopia.PrinterLink.transportFactory = realFactory
+        }
+    }
+
+    @Test
+    fun errorAMediaImpresionNoSeRepite() {
+        instalar()
+        val printer = mx.jorge.cornucopia.FakeNiimbot(mx.jorge.cornucopia.PrinterProfile.D11_H.modelId)
+        printer.errorOnPage = 2
+        directoConImpresora(printer)
+        try {
+            val a = imprimir(Intent(ctx, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, "s3"))
+            a.elegirPatron(intArrayOf(1, 2))
+            a.clickText("IMPRIMIR")
+            waitUntil(60_000) { a.fase != ImprimirActivity.Fase.IMPRIMIENDO }
+            assertEquals(ImprimirActivity.Fase.ERROR, a.fase)
+            Thread.sleep(300); idle()
+            assertTrue("no se manda otra vez por el teléfono", fake.enviados.none { it.second == Enlace.PATH_PRINT })
+        } finally {
+            mx.jorge.cornucopia.PrinterLink.transportFactory = realFactory
+        }
+    }
+
+    @Test
+    fun interruptorDeImpresionDirecta() {
+        instalar()
+        Directo.setActivo(ctx, true)
+        val inicio = Robolectric.buildActivity(InicioActivity::class.java).setup().get()
+        inicio.clickText("IMPRIMIR DIRECTO: SÍ")
+        assertFalse(Directo.activo(ctx))
+        inicio.clickText("IMPRIMIR DIRECTO: NO")
+        assertTrue(Directo.activo(ctx))
+    }
+
     // ------------------------------------------------------------------ capturas
 
     private fun save(view: View, name: String) {
@@ -567,6 +701,16 @@ class RelojTest {
             .putExtra(ImprimirActivity.EXTRA_SECCION, "T1").putExtra(ImprimirActivity.EXTRA_ID, "t1-1"))
         confirmarT.elegirPatron(intArrayOf(1, 2))
         confirmarT.capture("reloj-11-confirmar-densidad")
+
+        // 1.2: inicio con el interruptor y confirmar en modo directo.
+        Directo.setActivo(ctx, true)
+        ajustesD11()
+        val inicioDirecto = Robolectric.buildActivity(InicioActivity::class.java).setup().get()
+        inicioDirecto.scroll.scrollTo(0, 10_000)
+        inicioDirecto.capture("reloj-12-inicio-directo")
+        imprimir(Intent(ctx, ImprimirActivity::class.java).putExtra(ImprimirActivity.EXTRA_ID, "s3"))
+            .capture("reloj-13-confirmar-directo")
+        Directo.setActivo(ctx, false)
 
         // Mosaico con el renderizador de Tiles (si no se puede dibujar aquí, solo se avisa).
         runCatching { tileCapture("reloj-5-mosaico") }
